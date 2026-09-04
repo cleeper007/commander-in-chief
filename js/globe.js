@@ -120,6 +120,11 @@ const Globe = (function () {
   // is the one a player asks when the markers are in the way of the war.
   // Module-local and not persisted — same reasoning as map.js's forwardOn.
   let basesOn = true;
+  // The scale the art groups are currently wearing. Held here rather than
+  // recomputed per marker so the 343 writes happen on a zoom and not on a
+  // frame; -1 is "nothing has been written yet", which is what makes the
+  // first draw after buildBaseNodes size the set.
+  let artScale = -1;
   let cam = { lon: 38.5, lat: 24, k: 0.2 };   // centre of the frame + zoom
   let tier = null, tier110 = null, tier50 = null, lodPending = false;
   let lastVis = { x: 0, y: 0, w: 1000, h: 760 };
@@ -1166,6 +1171,10 @@ const Globe = (function () {
         short: b.short,
         branch: b.branch,
         branchClass: 'branch-' + (b.branch || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        // What the place DOES, against branchClass' who runs it. generate_bases.js
+        // derives it off the installation's name, so a naval AIR station arrives
+        // here as an airbase and is drawn as one in Navy blue.
+        kind: b.kind || 'base',
         lat: b.lat,
         lon: b.lon,
         vx: cl * Math.cos(lo),
@@ -1251,28 +1260,259 @@ const Globe = (function () {
     invalidate();
   }
 
+  // ---- the mark a base wears ----
+  //
+  // Ported from the theater chart's own asset language (map.js: airbaseIcon,
+  // logisticsIcon, navalIcon) rather than invented here, because the two
+  // surfaces are one map at two altitudes: the ramp a package launches from
+  // over Kuwait and the ramp it staged out of in Missouri are the same kind of
+  // place, and drawing one as a control tower and the other as a coloured dot
+  // said they were not. Four kinds have no aimpoint in the Gulf and so have no
+  // glyph to port — army, marine, space, coastguard — and those are authored
+  // to the same rules the ported three already obey.
+  //
+  // Three rules, all inherited from that file. Everything is a single FILL and
+  // nothing carries its own colour, because the branch selectors in the
+  // stylesheet paint the mark and a stroked glyph would ignore them. Every
+  // gap that has to survive is a real gap in the silhouette rather than a
+  // drawn line, so a mark still reads as itself at the six pixels this layer
+  // opens at. And every glyph is authored inside the same +/-7 box, so one
+  // scale factor sizes the whole set and no kind arrives twice the weight of
+  // its neighbour on a chart that puts 343 of them on one screen.
+  //
+  // The fittings hang off `.base-detail` and are held back to the tightest
+  // arcs, which is `.map-deep-zoom`'s bargain: a 0.5-unit cut across a mark
+  // eleven pixels wide is not detail, it is dirt.
+  //
+  // GLYPH IS KIND, COLOUR IS BRANCH, and they are deliberately orthogonal.
+  // A naval air station is a control tower in Navy blue; Fort Liberty's
+  // airfield is a control tower in Army green. That is how a real chart reads
+  // — what the place DOES and who runs it are two different questions — and
+  // it is free here because generate_bases.js already derives `kind` off the
+  // installation's name and `branch` off its service.
+  const BASE_ART = {
+    // Air base: a control tower over a runway, piano keys at both thresholds.
+    // map.js's own note applies unchanged — the tower is what an airfield is
+    // recognised by from any angle, and the swept-wing planform it is the
+    // alternative to is already the mark every IRANIAN airbase wears.
+    airbase: {
+      d: 'M-0.38,-6.35 L0.38,-6.35 L0.38,-4.65 L3.80,-4.65 L3.80,-3.78 L3.24,-3.78 ' +
+         'L2.05,-0.60 L1.32,-0.60 L1.92,3.70 L7.00,3.70 L7.00,5.10 ' +
+         'L-7.00,5.10 L-7.00,3.70 L-1.92,3.70 L-1.32,-0.60 L-2.05,-0.60 ' +
+         'L-3.24,-3.78 L-3.80,-3.78 L-3.80,-4.65 L-0.38,-4.65 Z',
+      cut: 'M-6.85,4.05 h0.6 v0.68 h-0.6 Z M-5.80,4.05 h0.6 v0.68 h-0.6 Z ' +
+           'M-4.75,4.05 h0.6 v0.68 h-0.6 Z M-3.70,4.05 h0.6 v0.68 h-0.6 Z ' +
+           'M3.10,4.05 h0.6 v0.68 h-0.6 Z M4.15,4.05 h0.6 v0.68 h-0.6 Z ' +
+           'M5.20,4.05 h0.6 v0.68 h-0.6 Z M6.25,4.05 h0.6 v0.68 h-0.6 Z ' +
+           'M-2.90,-3.55 L2.90,-3.55 L2.10,-1.35 L-2.10,-1.35 Z',
+    },
+
+    // Army post: a barracks block. Gable roof, a wall band on a hardstand.
+    // What a garrison is, at the scale a chart draws one, is where a division
+    // LIVES — Liberty, Campbell and Cavazos are three of the largest resident
+    // populations the Army has anywhere — and a long hut with a row of windows
+    // is the one building that says so without saying anything else. The
+    // obvious alternatives both fail on this chart: a tank reads as armour
+    // rather than as a post and would put 63 of them across the United States,
+    // and a star is already carrying rank, command and half the ticker.
+    army: {
+      d: 'M-6.40,-1.70 L0,-5.20 L6.40,-1.70 L6.40,-0.70 L5.15,-0.70 L5.15,3.60 ' +
+         'L6.70,3.60 L6.70,4.90 L-6.70,4.90 L-6.70,3.60 L-5.15,3.60 L-5.15,-0.70 ' +
+         'L-6.40,-0.70 Z',
+      cut: 'M-4.35,0.20 h1.20 v1.30 h-1.20 Z M-2.55,0.20 h1.20 v1.30 h-1.20 Z ' +
+           'M1.35,0.20 h1.20 v1.30 h-1.20 Z M3.15,0.20 h1.20 v1.30 h-1.20 Z ' +
+           'M-0.90,1.30 h1.80 v2.30 h-1.80 Z',
+    },
+
+    // Shore establishment: an anchor. map.js's argument again, and it is the
+    // reason this is not a hull — a naval STATION is not a ship, and drawing
+    // one as a ship would put the base in the same language as the units that
+    // sail from it. An anchor means shore establishment and nothing else.
+    naval: {
+      s: 1.18,
+      d: 'M-0.62,-3.33 A1.15,1.15 0 1 1 0.62,-3.33 L0.62,-2.75 L3.35,-2.75 L3.35,-1.75 ' +
+         'L0.62,-1.75 L0.62,1.35 C1.22,2.70 2.02,3.48 3.02,3.86 L4.58,1.48 L4.02,4.34 ' +
+         'C2.68,5.02 1.36,5.38 0,5.42 C-1.36,5.38 -2.68,5.02 -4.02,4.34 L-4.58,1.48 ' +
+         'L-3.02,3.86 C-2.02,3.48 -1.22,2.70 -0.62,1.35 L-0.62,-1.75 L-3.35,-1.75 ' +
+         'L-3.35,-2.75 L-0.62,-2.75 Z',
+      cut: 'M-0.52,-4.30 A0.52,0.52 0 1 1 0.52,-4.30 A0.52,0.52 0 1 1 -0.52,-4.30 Z',
+    },
+
+    // Marine Corps: the globe and anchor, with the eagle left off. Every other
+    // route out of this one fails at eleven pixels — crossed rifles are two
+    // diagonals and read as an X, a landing craft is a trapezoid with a
+    // diagonal through it and reads as nothing, and the eagle is four feathers
+    // nobody will ever see. What survives the reduction is the half of the
+    // emblem that is already a silhouette: a disc, a stock across it, and two
+    // arms swept under. It is the Corps' own mark, it is distinct from the
+    // Navy's plain anchor beside it on the same coast, and the part that got
+    // cut is the part that was never going to render.
+    marine: {
+      d: 'M-4.70,-4.75 h9.40 v1.00 h-9.40 Z ' +
+         'M-0.62,-5.90 h1.24 v9.10 h-1.24 Z ' +
+         'M-1.05,-6.10 A1.05,1.05 0 1 1 1.05,-6.10 A1.05,1.05 0 1 1 -1.05,-6.10 Z ' +
+         'M-5.00,0.05 C-4.65,3.50 -2.60,5.50 0,5.90 C2.60,5.50 4.65,3.50 5.00,0.05 ' +
+         'L3.20,0.65 C2.80,3.05 1.60,4.35 0,4.65 C-1.60,4.35 -2.80,3.05 -3.20,0.65 Z ' +
+         'M-2.55,-0.15 A2.55,2.55 0 1 1 2.55,-0.15 A2.55,2.55 0 1 1 -2.55,-0.15 Z',
+      cut: 'M-0.45,-6.10 A0.45,0.45 0 1 1 0.45,-6.10 A0.45,0.45 0 1 1 -0.45,-6.10 Z ' +
+           'M-2.48,-0.42 h4.96 v0.54 h-4.96 Z',
+    },
+
+    // Space Force: a tracking dish on its pedestal. The wing's installations
+    // are two jobs — Vandenberg and Canaveral throw things up, Buckley,
+    // Schriever and Peterson watch what is already there — and only one of the
+    // two has a silhouette. A rocket at this size is a triangle on a stick and
+    // would be read as a missile on a chart that already has 40 real ones on
+    // it; a dish is unmistakable and says the job the other twelve do.
+    //
+    // The bowl is a true annular sector rather than a drawn curve: centre
+    // (0,-1.2), radii 5.5 and 3.7, swept 25 degrees to 155.
+    //
+    // Three things about it were got wrong first and all three are the same
+    // mistake, which is drawing a real antenna instead of a legible one. The
+    // mouth points straight UP: tilted to a realistic 50 degrees of elevation
+    // it is a crescent lying on its side, and at eleven pixels a crescent
+    // lying on its side is a comma. The sweep is 130 degrees and not 178,
+    // because a half-circle of material is a CUP — ten units wide and three
+    // deep reads as a dish, ten wide and five reads as a mug. And the feed is
+    // on a bipod off the rim rather than on one strut up the middle: a stalk
+    // with a ball on the end standing in a cup is a tulip, which is what the
+    // first two cuts of this were, in purple, 14 times across the chart.
+    space: {
+      d: 'M4.98,1.13 A5.5,5.5 0 0 1 -4.98,1.13 L-3.35,0.36 A3.7,3.7 0 0 0 3.35,0.36 Z ' +
+         'M-4.08,1.11 L-4.42,0.69 L-0.02,-2.91 L0.32,-2.49 Z ' +
+         'M4.08,1.11 L4.42,0.69 L0.02,-2.91 L-0.32,-2.49 Z ' +
+         'M-1.00,-3.50 A1,1 0 1 1 1.00,-3.50 A1,1 0 1 1 -1.00,-3.50 Z ' +
+         'M-1.70,3.50 L1.70,3.50 L1.25,5.30 L-1.25,5.30 Z ' +
+         'M-3.40,5.30 h6.80 v1.15 h-6.80 Z',
+      // No fittings. Panel seams cut radially across the bowl split it into
+      // three fingers over a stem, which is the tulip again one layer down.
+      // This is the one mark in the set whose whole legibility IS its outline.
+    },
+
+    // Coast Guard: a life ring. The service's own shield is crossed anchors,
+    // which at this size is one anchor with a smudge on it and would collide
+    // with the Navy mark three pixels away in every port on this coast. A ring
+    // is the only annulus in the set, so it is told apart by its SHAPE and not
+    // by its detail — and rescue at sea is what these fifteen stations are
+    // for. The four bands are the buoy's quadrants, and they are cuts rather
+    // than a second colour because a mark on this layer carries exactly one.
+    coastguard: {
+      d: 'M-5.05,0 A5.05,5.05 0 1 0 5.05,0 A5.05,5.05 0 1 0 -5.05,0 Z ' +
+         'M-2.65,0 A2.65,2.65 0 1 1 2.65,0 A2.65,2.65 0 1 1 -2.65,0 Z',
+      rule: 'evenodd',
+      cut: 'M1.63,-4.83 L4.83,-1.63 L3.28,-0.08 L0.08,-3.28 Z ' +
+           'M4.83,1.63 L1.63,4.83 L0.08,3.28 L3.28,0.08 Z ' +
+           'M-1.63,4.83 L-4.83,1.63 L-3.28,0.08 L-0.08,3.28 Z ' +
+           'M-4.83,-1.63 L-1.63,-4.83 L-0.08,-3.28 L-3.28,-0.08 Z',
+    },
+
+    // Depots, arsenals and proving grounds: containers on a hardstand, ported
+    // whole. map.js's note holds for the three of these in CONUS exactly as it
+    // holds for Arifjan — a yard of boxes is what sustainment looks like from
+    // the air, and the gaps between the containers are real gaps so the stack
+    // still reads as three boxes rather than one block.
+    logistics: {
+      s: 0.90,
+      d: 'M-6.50,3.55 h13.00 v1.25 h-13.00 Z ' +
+         'M-6.00,0.05 h5.60 v3.20 h-5.60 Z ' +
+         'M0.40,0.05 h5.60 v3.20 h-5.60 Z ' +
+         'M-3.35,-3.40 h5.60 v3.20 h-5.60 Z',
+      cut: 'M-4.88,0.55 h0.26 v2.20 h-0.26 Z M-3.76,0.55 h0.26 v2.20 h-0.26 Z ' +
+           'M-2.64,0.55 h0.26 v2.20 h-0.26 Z M-1.52,0.55 h0.26 v2.20 h-0.26 Z ' +
+           'M1.52,0.55 h0.26 v2.20 h-0.26 Z M2.64,0.55 h0.26 v2.20 h-0.26 Z ' +
+           'M3.76,0.55 h0.26 v2.20 h-0.26 Z M4.88,0.55 h0.26 v2.20 h-0.26 Z ' +
+           'M-2.23,-2.90 h0.26 v2.20 h-0.26 Z M-1.11,-2.90 h0.26 v2.20 h-0.26 Z ' +
+           'M0.01,-2.90 h0.26 v2.20 h-0.26 Z M1.13,-2.90 h0.26 v2.20 h-0.26 Z',
+    },
+
+    // getKind's own fallback. Nothing in the shipped data reaches it, which is
+    // exactly why it is here: a kind added to the generator and not to this
+    // table should arrive as a plain block on the chart rather than as a
+    // marker with no mark at all.
+    base: { d: 'M-4.30,-4.30 h8.60 v8.60 h-8.60 Z' },
+  };
+
+  function baseGlyph(kind) {
+    const a = BASE_ART[kind] || BASE_ART.base;
+    const g = svgEl('g', { class: 'base-glyph' });
+    const body = svgEl('path', { d: a.d });
+    if (a.rule) body.setAttribute('fill-rule', a.rule);
+    if (a.s) g.setAttribute('transform', 'scale(' + a.s + ')');
+    g.appendChild(body);
+    if (a.cut) {
+      const d = svgEl('g', { class: 'base-detail' });
+      d.appendChild(svgEl('path', { class: 'base-cut', d: a.cut, 'fill-rule': 'evenodd' }));
+      g.appendChild(d);
+    }
+    return g;
+  }
+
+  // ---- the two tiers, and why the layer has them ----
+  //
+  // A base is a DOT while the frame is wide and a SILHOUETTE once it is not.
+  // That is the carrier's escort screen on the theater chart (.map-deep-zoom)
+  // making the same argument one altitude up: a control tower drawn six
+  // pixels wide is not a control tower, it is a smudge, and 343 smudges over
+  // the continental United States is the blob this layer opens at. The dot is
+  // the honest mark for "there is an installation here" at a 270-degree arc;
+  // the glyph is what the chart owes a player who came in to look.
+  //
+  // GLYPH_ARC is 62 rather than the labels' own 35 because the two answer
+  // different questions — a name has to be READ and a silhouette only has to
+  // be recognised — and putting them at one threshold made the whole layer
+  // change character on a single wheel notch. HYST is the same hysteresis
+  // standForward runs on in game.js and for the same reason: crossing a line
+  // costs exactly as much as sitting on it, so the tier that is already up
+  // holds a few degrees past the tier that is not.
+  const GLYPH_ARC = 62, GLYPH_HYST = 7;
+  let glyphTier = false;
+
+  // One scale for the whole set, applied to the art group and not to the
+  // marker, so a pan writes translate alone. It falls with the arc in both
+  // tiers and the two ranges do not meet: a glyph is never smaller than the
+  // dot it replaced, and a dot is at its smallest on the fully-zoomed-out
+  // globe, which is the one view where every marker in CONUS is inside its
+  // neighbour. The taper is what stops that being a blob; it is not a fix for
+  // crowding, which no size fixes, and the tooltip is still the answer to
+  // "which of these is Bragg".
+  function baseArtScale(arc, glyph) {
+    return glyph ? 0.86 + 0.52 * (1 - smoothstep(9, GLYPH_ARC, arc))
+                 : 0.68 + 0.32 * (1 - smoothstep(74, 205, arc));
+  }
+
   function buildBaseNodes(parent) {
     if (!parent) return;
     parent.innerHTML = '';
+    artScale = -1;   // nothing in the new nodes has been sized yet
     for (const b of basesData) {
-      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      g.setAttribute('class', 'base-marker ' + b.branchClass);
+      const g = svgEl('g', { class: 'base-marker ' + b.branchClass + ' kind-' + b.kind });
       g.setAttribute('data-id', b.id);
       g.style.display = 'none';
 
-      const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      ring.setAttribute('class', 'base-ring');
-      ring.setAttribute('r', '3.5');
-      g.appendChild(ring);
+      // The hit target, and it is the theater chart's rule verbatim (see
+      // HIT_PX in map.js): a mark is aimed at with a finger and an anchor is
+      // a thin-limbed thing eleven pixels tall. It stays OUTSIDE the art
+      // group below because it carries its own size — a hit area that shrank
+      // with the mark would be smallest on the tier where the marks are
+      // closest together, which is the wrong way round.
+      g.appendChild(svgEl('circle', { class: 'base-hit', r: 9, fill: 'transparent' }));
 
-      const core = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      core.setAttribute('class', 'base-core');
-      core.setAttribute('r', '1.5');
-      g.appendChild(core);
+      // Everything DRAWN hangs off one group the tier scales, so a spin
+      // writes translate on the marker and touches nothing in here.
+      const art = svgEl('g', { class: 'base-art' });
+      const dot = svgEl('g', { class: 'base-dot' });
+      dot.appendChild(svgEl('circle', { class: 'base-ring', r: 3.5 }));
+      dot.appendChild(svgEl('circle', { class: 'base-core', r: 1.5 }));
+      art.appendChild(dot);
+      art.appendChild(baseGlyph(b.kind));
+      g.appendChild(art);
 
-      const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      lbl.setAttribute('class', 'base-label');
-      lbl.setAttribute('y', '-7');
+      // Outside the art group: a name is a statement about a place and not a
+      // measurement of one, so it keeps its 9px whatever the mark is doing.
+      // Its offset is the stylesheet's, because the two tiers clear different
+      // heights and that is a layout fact rather than a render one.
+      const lbl = svgEl('text', { class: 'base-label', y: -7 });
       lbl.textContent = b.short;
       lbl.style.display = 'none';
       g.appendChild(lbl);
@@ -1287,7 +1527,9 @@ const Globe = (function () {
 
       parent.appendChild(g);
       b.el = g;
+      b.artEl = art;
       b.labelEl = lbl;
+      b.fade = -1;
     }
   }
 
@@ -1298,6 +1540,27 @@ const Globe = (function () {
     if (!basesG || !basesData.length || !basesOn) return;
     const showLabels = arc <= 35;
     const pad = 20;
+
+    // The tier and its scale are properties of the ZOOM, so they are settled
+    // once here and written to the DOM only when they actually move — the
+    // class on the container (one write) and the scale on each art group
+    // (343, on a wheel notch and never on a pan). The alternative, folding
+    // the scale into the marker's own transform, costs the same per frame
+    // that a pan already costs and pays it on every frame of every drag.
+    glyphTier = arc <= (glyphTier ? GLYPH_ARC + GLYPH_HYST : GLYPH_ARC);
+    if (basesG.classList) {
+      basesG.classList.toggle('glyphs', glyphTier);
+      // The fittings tier, and the theater chart's .map-close-zoom argument
+      // one altitude up: below 26 degrees the mark is wide enough to carry
+      // threshold markings and container corrugation, and above it those are
+      // a half-unit of dirt on an eleven-pixel silhouette.
+      basesG.classList.toggle('close', arc <= 26);
+    }
+    const scale = +baseArtScale(arc, glyphTier).toFixed(3);
+    if (scale !== artScale) {
+      artScale = scale;
+      for (const b of basesData) if (b.artEl) b.artEl.setAttribute('transform', 'scale(' + scale + ')');
+    }
 
     for (const b of basesData) {
       const el = b.el;
@@ -1315,7 +1578,15 @@ const Globe = (function () {
 
       let show = false;
       const cc = chart ? 1 : b.vx * F.vx + b.vy * F.vy + b.vz * F.vz;
-      if (cc >= 0.04) {
+      // A marker used to be switched off the instant it crossed cc = 0.04,
+      // which on a spin is 343 marks blinking out one at a time along the
+      // limb — the flicker that reads as the layer being unsteady rather
+      // than as the earth turning. It now closes over the last few degrees
+      // of the horizon. Written only when the quantised value MOVES, which
+      // for all but the thin annulus at the limb is never, so this costs
+      // nothing on the face of the globe.
+      const fade = chart ? 1 : +smoothstep(0.02, 0.18, cc).toFixed(2);
+      if (fade > 0) {
         let px, py;
         if (chart) {
           px = b.fx - F.fx0;
@@ -1327,7 +1598,14 @@ const Globe = (function () {
         }
         const sx = VW / 2 + cam.k * px, sy = VH / 2 + cam.k * py;
         if (sx > vis.x - pad && sx < vis.x + vis.w + pad && sy > vis.y - pad && sy < vis.y + vis.h + pad) {
-          el.setAttribute('transform', 'translate(' + sx.toFixed(1) + ',' + sy.toFixed(1) + ')');
+          // Two decimals, not one. A tenth of a projection unit is about a
+          // fifth of a device pixel here, which is small enough to be
+          // invisible standing still and not small enough to be invisible
+          // moving: 343 marks each crossing their own rounding boundary at
+          // their own moment is a stipple that crawls, and it is the second
+          // half of what looked like shake. Costs four characters a marker.
+          el.setAttribute('transform', 'translate(' + sx.toFixed(2) + ',' + sy.toFixed(2) + ')');
+          if (b.fade !== fade) { el.style.opacity = fade; b.fade = fade; }
           if (b.labelEl) {
             b.labelEl.style.display = showLabels ? '' : 'none';
           }
@@ -1785,6 +2063,10 @@ const Globe = (function () {
     tooltipEl = document.getElementById('base-tooltip');
     const bList = opts.bases || (typeof US_BASES !== 'undefined' ? US_BASES : null);
     if (bList && basesG) {
+      // world.html declares the group in its own markup and the game builds
+      // it in mountGlobe, so the class the tier switch is written on has to
+      // be put on here rather than assumed. Both paths land on one selector.
+      if (basesG.classList) basesG.classList.add('bases-layer');
       basesData = prepBases(bList);
       buildBaseNodes(basesG);
     }
@@ -1855,6 +2137,11 @@ const Globe = (function () {
         drawMedianMs: s.length ? +s[s.length >> 1].toFixed(3) : null
       };
     },
-    MORPH: { wide: MORPH_WIDE, tight: MORPH_TIGHT }
+    MORPH: { wide: MORPH_WIDE, tight: MORPH_TIGHT },
+    // The mark table, exported so a probe can assert that every kind
+    // generate_bases.js can emit has one — a kind added there and forgotten
+    // here draws as the fallback block and nothing on screen says so.
+    ART: BASE_ART,
+    TIERS: { glyph: GLYPH_ARC, hyst: GLYPH_HYST, scale: baseArtScale }
   };
 })();

@@ -66,7 +66,32 @@ assert(worldCss.includes('.base-tooltip'), 'css/world.css must style .base-toolt
 assert(worldCss.includes('#branch-filters'), 'css/world.css must style #branch-filters');
 assert(worldCss.includes('.branch-army'), 'css/world.css must style .branch-army');
 assert(worldCss.includes('.branch-space-force'), 'css/world.css must style .branch-space-force');
-console.log('✓ world.html and css/world.css include all required elements and styles.');
+
+// The two stylesheets carry the same marker rules on purpose (see the note
+// above the block in css/style.css): globe.js draws both surfaces, so a rule
+// present in one and missing from the other means the renderer has grown a
+// second appearance. These are the rules the tier switch and the glyph fill
+// depend on, and every one of them has to be in both files.
+const gameCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'style.css'), 'utf8');
+for (const rule of ['.bases-layer.glyphs .base-dot', '.bases-layer.glyphs .base-glyph',
+                    '.bases-layer.close .base-detail', '.base-glyph > path',
+                    '.base-cut', '.branch-army { --bc:']) {
+  assert(worldCss.includes(rule), 'css/world.css must carry ' + rule);
+  assert(gameCss.includes(rule), 'css/style.css must carry ' + rule);
+}
+// `.base-glyph path` as a DESCENDANT selector is (0,1,1) and beats .base-cut's
+// (0,1,0), so it paints every fitting in the branch colour and the recess
+// disappears into the mark. It shipped that way once and nothing caught it
+// because the shape still looked right at a glance.
+for (const [name, css] of [['world.css', worldCss], ['style.css', gameCss]]) {
+  assert(!/\.base-glyph\s+path\s*\{/.test(css),
+    name + ': .base-glyph path must use the child combinator or it overrides .base-cut');
+}
+// A transition on `transform` fights drawBases, which rewrites it every frame.
+const markerRule = /\.base-marker\s*\{[^}]*\}/.exec(worldCss)[0];
+assert(!/transition[^;]*transform/.test(markerRule),
+  '.base-marker must not transition transform — drawBases rewrites it per frame');
+console.log('✓ world.html and both stylesheets include all required elements and styles.');
 
 console.log('=== 3. Testing Globe rendering and interaction in headless DOM ===');
 const elements = {};
@@ -199,5 +224,79 @@ Globe.setBranchFilter('all');
 Globe.render();
 assert.strictEqual(initialBases.filter(b => b.on).length, visibleFacingUSA);
 console.log('✓ Branch filter reset works');
+
+// How far a path actually reaches from the origin. It has to track the pen
+// rather than take the largest number in the string: `h9.40` is a WIDTH and
+// the naive read called the Marine mark 9.4 units across when it is 5. Arcs
+// contribute their endpoints, which for the circle idiom every ring in this
+// set is drawn with lands exactly on the radius.
+function pathReach(d) {
+  let max = 0, x = 0, y = 0;
+  const hit = (px, py) => { max = Math.max(max, Math.abs(px), Math.abs(py)); };
+  for (const [, cmd, argstr] of d.matchAll(/([MLCAhvZz])([^MLCAhvZz]*)/g)) {
+    const n = (argstr.match(/-?\d*\.?\d+/g) || []).map(Number);
+    if (cmd === 'M' || cmd === 'L') { for (let i = 0; i + 1 < n.length; i += 2) { x = n[i]; y = n[i + 1]; hit(x, y); } }
+    else if (cmd === 'C') { for (let i = 0; i + 5 < n.length; i += 6) { hit(n[i], n[i+1]); hit(n[i+2], n[i+3]); x = n[i+4]; y = n[i+5]; hit(x, y); } }
+    else if (cmd === 'A') { for (let i = 0; i + 6 < n.length; i += 7) { x = n[i+5]; y = n[i+6]; hit(x, y); } }
+    else if (cmd === 'h') { for (const v of n) { x += v; hit(x, y); } }
+    else if (cmd === 'v') { for (const v of n) { y += v; hit(x, y); } }
+  }
+  return max;
+}
+
+console.log('=== 4. The mark a base wears ===');
+
+// GLYPH IS KIND. Every kind generate_bases.js can emit needs an entry in
+// BASE_ART, or it draws as the fallback block and nothing on screen says so.
+const genSrc = fs.readFileSync(path.join(__dirname, '..', 'tools', 'generate_bases.js'), 'utf8');
+const emitted = new Set((genSrc.match(/return '([a-z]+)';/g) || [])
+  .map(m => m.replace(/return '|';/g, '')));
+assert(emitted.size >= 7, `Expected generate_bases.js to emit 7+ kinds, saw ${emitted.size}`);
+for (const kind of emitted) {
+  assert(Globe.ART[kind], `BASE_ART has no mark for kind '${kind}' — it would draw as the fallback`);
+}
+// and the other direction: every kind the DATA carries
+const dataKinds = new Set(US_BASES.map(b => b.kind));
+for (const kind of dataKinds) assert(Globe.ART[kind], `No mark for kind '${kind}' in js/bases.js`);
+console.log(`✓ Every kind has a mark: ${[...dataKinds].sort().join(', ')}`);
+
+// Each mark is one fill in roughly the same box. A glyph authored twice the
+// size of its neighbours arrives twice the weight on a chart carrying 343 of
+// them, and one scale sizes the whole set.
+for (const [kind, art] of Object.entries(Globe.ART)) {
+  assert(typeof art.d === 'string' && art.d.length > 10, `${kind}: no body path`);
+  assert(!/fill=|stroke=/.test(art.d + (art.cut || '')),
+    `${kind}: a mark carries no colour of its own — the branch selectors paint it`);
+  const reach = pathReach(art.d) * (art.s || 1);
+  assert(reach <= 7.6, `${kind}: authored to ${reach.toFixed(2)}, outside the +/-7 box`);
+}
+console.log('✓ All marks are one uncoloured fill inside the shared box');
+
+// prepBases has to carry `kind` through or every marker draws the fallback.
+assert(Globe.getBases().every(b => b.kind), 'prepBases must carry kind onto the marker');
+
+// The two tiers, and the hysteresis. A tier that flipped on a single wheel
+// notch would change the character of the whole layer mid-gesture.
+const T = Globe.TIERS;
+assert(T.glyph > 35, 'the glyph tier must open wider than the label tier — a name has to be read, a silhouette only recognised');
+assert(T.hyst > 0, 'the tier switch needs hysteresis');
+// A glyph is never smaller than the dot it replaced, at any arc either serves.
+const dotBiggest  = T.scale(60, false), glyphSmallest = T.scale(T.glyph, true);
+assert(glyphSmallest >= dotBiggest * 0.85,
+  `glyph tier opens at ${glyphSmallest} against a dot at ${dotBiggest} — the mark would shrink on zooming IN`);
+// and the dot is at its smallest on the fully-zoomed-out globe, which is the
+// one view where every marker in CONUS is inside its neighbour.
+assert(T.scale(271, false) < T.scale(74, false), 'the dot must taper as the frame opens');
+console.log(`✓ Tiers: dot ${T.scale(271,false).toFixed(2)}-${T.scale(74,false).toFixed(2)}, ` +
+            `glyph ${glyphSmallest.toFixed(2)}-${T.scale(5,true).toFixed(2)}, opens at ${T.glyph} deg (+${T.hyst} hyst)`);
+
+// The limb closes over a few degrees rather than switching off on a threshold:
+// 343 marks blinking out one at a time along the horizon is the flicker that
+// reads as the layer being unsteady rather than as the earth turning.
+Globe.goto(-98, 38, 0.2);
+Globe.render();
+const fades = initialBases.filter(b => b.on).map(b => +(b.el.style.opacity || 1));
+assert(fades.some(o => o > 0 && o < 1), 'no marker is part-faded — the limb is still a hard cutoff');
+console.log(`✓ Limb fade: ${fades.filter(o => o < 1).length} of ${fades.length} marks closing on the horizon`);
 
 console.log('=== ALL TESTS PASSED! ===');

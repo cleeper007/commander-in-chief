@@ -198,66 +198,69 @@ body { display: flex; flex-direction: column; }
 .branch-btn[data-branch="coast-guard"].active { border-color: #fb923c; background: rgba(251, 146, 60, 0.15); color: #fb923c; }
 
 /* ---- military base markers ---- */
-.base-marker {
-  cursor: pointer;
-  pointer-events: all;
-  transition: transform 0.05s ease-out;
-}
+/* No transition on `transform`. drawBases rewrites it on every frame of a
+   spin, so a 50ms ease-out never arrives: each frame restarts the easing from
+   wherever the last one got to, every mark trails its own true position by a
+   distance that varies with how fast the earth is turning, and 343 of them
+   doing that out of step is most of what read as the layer shaking. Hover
+   still animates — hover is a transition between two states that stand still,
+   which is the case a transition is for. */
+.base-marker { cursor: pointer; pointer-events: all; color: var(--bc, #4da3ff); }
 .base-marker .base-ring {
-  stroke-width: 1.2;
-  vector-effect: non-scaling-stroke;
+  stroke: var(--bc, #4da3ff); fill: var(--bc, #4da3ff); fill-opacity: 0.25;
+  stroke-width: 1.2; vector-effect: non-scaling-stroke;
   transition: r 0.15s, stroke-width 0.15s;
 }
-.base-marker .base-core {
-  transition: r 0.15s;
-}
+.base-marker .base-core { fill: var(--bc, #4da3ff); transition: r 0.15s; }
 .base-marker .base-label {
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.8px;
-  text-anchor: middle;
-  fill: #94a3b8;
-  pointer-events: none;
-  paint-order: stroke;
-  stroke: var(--bg);
-  stroke-width: 2.5px;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  font-family: var(--mono); font-size: 9px; letter-spacing: 0.8px;
+  text-anchor: middle; fill: #94a3b8; pointer-events: none;
+  paint-order: stroke; stroke: var(--bg); stroke-width: 2.5px;
+  stroke-linecap: round; stroke-linejoin: round;
 }
 
-/* Branch colors */
-.branch-army .base-core { fill: #4ade80; }
-.branch-army .base-ring { stroke: #4ade80; fill: rgba(74, 222, 128, 0.25); }
+/* The two tiers, switched on the CONTAINER: changing altitude is one class
+   write rather than 343 style writes. A base is a dot while the frame is wide
+   and the silhouette of what it actually is once it is not — see BASE_ART in
+   js/globe.js for which mark belongs to which kind, and why. */
+.base-glyph { display: none; }
+.bases-layer.glyphs .base-dot { display: none; }
+.bases-layer.glyphs .base-glyph { display: inline; }
+/* `> path` and not `path`, which was a bug: a descendant selector on the
+   glyph is (0,1,1) against .base-cut's (0,1,0), so it won and every fitting
+   rendered in the branch colour — an invisible recess, on all seven marks,
+   in both stylesheets. The body IS the direct child and the cuts hang one
+   level down inside .base-detail, so the child combinator says what was
+   meant in the first place. */
+.base-glyph > path { fill: var(--bc, #4da3ff); }
+/* A cut is a recess in the mark and not a second colour: it reads against
+   both --land and --water because it is darker than either, and against the
+   branch colour above it because it is darker than all six. */
+.base-cut { fill: #060a12; fill-opacity: 0.92; }
+.base-detail { opacity: 0; transition: opacity 0.25s ease; pointer-events: none; }
+.bases-layer.close .base-detail { opacity: 1; }
+/* The label clears a taller mark on the glyph tier. A CSS transform and not a
+   `y`, because `y` is a geometry property on rect and circle and a coordinate
+   LIST on text, so the stylesheet cannot set it. */
+.bases-layer.glyphs .base-label { transform: translateY(-3.5px); }
 
-.branch-air-force .base-core, .branch-ang .base-core, .branch-af-reserve .base-core { fill: #38bdf8; }
-.branch-air-force .base-ring, .branch-ang .base-ring, .branch-af-reserve .base-ring { stroke: #38bdf8; fill: rgba(56, 189, 248, 0.25); }
-
-.branch-navy .base-core { fill: #60a5fa; }
-.branch-navy .base-ring { stroke: #60a5fa; fill: rgba(96, 165, 250, 0.25); }
-
-.branch-marine-corps .base-core { fill: #f87171; }
-.branch-marine-corps .base-ring { stroke: #f87171; fill: rgba(248, 113, 113, 0.25); }
-
-.branch-space-force .base-core { fill: #c084fc; }
-.branch-space-force .base-ring { stroke: #c084fc; fill: rgba(192, 132, 252, 0.25); }
-
-.branch-coast-guard .base-core { fill: #fb923c; }
-.branch-coast-guard .base-ring { stroke: #fb923c; fill: rgba(251, 146, 60, 0.25); }
+/* Branch colours. `--bc` is the one place a service's colour is written, and
+   the ring, the core and every glyph path read it — so a mark that is a dot
+   at one altitude and a control tower at the next cannot come out as two
+   different blues. GLYPH IS KIND, COLOUR IS BRANCH: a naval air station is a
+   control tower in Navy blue. */
+.branch-army { --bc: #4ade80; }
+.branch-air-force, .branch-ang, .branch-af-reserve { --bc: #38bdf8; }
+.branch-navy { --bc: #60a5fa; }
+.branch-marine-corps { --bc: #f87171; }
+.branch-space-force { --bc: #c084fc; }
+.branch-coast-guard { --bc: #fb923c; }
 
 /* Hover state */
-.base-marker:hover .base-ring {
-  r: 6;
-  stroke-width: 2;
-  filter: drop-shadow(0 0 5px currentColor);
-}
-.base-marker:hover .base-core {
-  r: 2.5;
-}
-.base-marker:hover .base-label {
-  display: block !important;
-  fill: #ffffff;
-  font-weight: bold;
-}
+.base-marker:hover .base-ring { r: 6; stroke-width: 2; filter: drop-shadow(0 0 5px currentColor); }
+.base-marker:hover .base-core { r: 2.5; }
+.base-marker:hover .base-glyph { filter: drop-shadow(0 0 4px currentColor); }
+.base-marker:hover .base-label { display: block !important; fill: #ffffff; font-weight: bold; }
 
 /* ---- base tooltip ---- */
 .base-tooltip {
