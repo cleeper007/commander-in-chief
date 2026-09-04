@@ -10,7 +10,7 @@ const Game = (() => {
   // that a covert site can be added to an aggregate without either blowing past
   // its 0..2 contract or silently making every declared site worth less.
   const wt = (t) => (t.weight != null ? t.weight : 1);
-  const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const rand = (a, b) => a + Math.floor(Random.random() * (b - a + 1));
 
   // Which aimpoints open the war off the tasking order (see JIPTL). Stamped
   // once, at module load rather than in newWar, because `held` is a property of
@@ -303,36 +303,24 @@ const Game = (() => {
   // "another rocket landed at Ain al-Asad" stops being front-page news around
   // the fifth time it is filed. See APPROVAL.habitBad.
   function movePublic(n, cls) {
-    if (!n) return 0;
-    // The unit conversion, applied once and in one place — see
-    // APPROVAL.sensitivity. A caller's number is a push on a fully-fluid
-    // country; what lands is that push against the share still in play.
-    n *= APPROVAL.sensitivity;
-    if (cls) {
-      n *= habitMult(cls);
-      G.habit[cls] = (G.habit[cls] || 0) + 1;
-    }
-    const before = G.middleWith;
-    G.middleWith = clamp(G.middleWith + n, 0, G.middleSize);
-    return G.middleWith - before;   // what actually landed, after the bounds
+    const result = GameRules.Politics.movePublic(G, n, cls, APPROVAL);
+    G.middleWith = result.middleWith;
+    G.habit = result.habit;
+    return result.delta;   // what actually landed, after the bounds
   }
 
   // How much of a payout against this class still registers. Falls with every
   // payout already collected and recovers on the nights the class is left
   // alone (see habitTick), never below APPROVAL.habitFloor.
   function habitMult(cls) {
-    const n = G.habit[cls] || 0;
-    return Math.max(APPROVAL.habitFloor, 1 - APPROVAL.habitStep * n);
+    return GameRules.Politics.habitMultiplier(G, cls, APPROVAL);
   }
 
   // The country's attention coming back, one turn at a time, for every class at
   // once. A class struck tonight has just been incremented by movePublic and so
   // nets out ahead; a class left alone walks back toward full interest.
   function habitTick() {
-    for (const k of Object.keys(G.habit)) {
-      G.habit[k] = Math.max(0, G.habit[k] - APPROVAL.habitRecover / APPROVAL.habitStep);
-      if (!G.habit[k]) delete G.habit[k];
-    }
+    G.habit = GameRules.Politics.recoverHabits(G, APPROVAL);
   }
 
   // A catastrophe cracking the loyal base. Those people do not become
@@ -351,18 +339,12 @@ const Game = (() => {
   // overtime drain passes false, because that one is a slow leak and rounding
   // it up to 1 a turn would crack a base twice as fast as the table says.
   function erodeBase(n, whole = true) {
-    if (!n) return 0;
     const e = (diff().public || APPROVAL).erode;
-    const raw = n * (e == null ? 1 : e);
-    const hit = Math.min(G.base, whole ? Math.max(1, Math.round(raw)) : raw);
-    G.base -= hit;
-    G.opposed += hit;
-    // The middle cannot be wider than the country left over. It never is —
-    // erosion moves base and opposed by the same amount and middleSize is
-    // unchanged — but middleWith is clamped anyway so that a future edit to
-    // this function cannot leave approval reading above its own ceiling.
-    G.middleWith = clamp(G.middleWith, 0, G.middleSize);
-    return hit;
+    const result = GameRules.Politics.erodeBase(G, n, e, whole);
+    G.base = result.base;
+    G.opposed = result.opposed;
+    G.middleWith = result.middleWith;
+    return result.delta;
   }
 
   // The rally expiring. Unconditional and on a fixed schedule: this is the
@@ -374,9 +356,9 @@ const Game = (() => {
   // already lost the middle by turn 4 does not get the rally back to spend.
   function rallyDecay() {
     if (G.rally <= 0) return 0;
-    const before = G.rally;
-    G.rally = Math.max(0, G.rally - APPROVAL.rallyPer);
-    return G.rally - before;
+    const result = GameRules.Politics.decayRally(G, APPROVAL);
+    G.rally = result.rally;
+    return result.delta;
   }
 
   // The news cycle forgetting, in both directions. Runs every turn, after the
@@ -388,10 +370,9 @@ const Game = (() => {
   // stray class argument make the country forget at a rate that depended on
   // what was bombed last night.
   function revertTick() {
-    const neutral = G.middleSize * APPROVAL.revertTo;
-    const before = G.middleWith;
-    G.middleWith = clamp(G.middleWith + (neutral - G.middleWith) * APPROVAL.revert, 0, G.middleSize);
-    return G.middleWith - before;
+    const result = GameRules.Politics.revert(G, APPROVAL);
+    G.middleWith = result.middleWith;
+    return result.delta;
   }
 
   // Does this decision arrive as a dialog rather than as a drawer in the
@@ -679,14 +660,14 @@ const Game = (() => {
     // property would swallow a stray `G.approval = …` in silence — which is
     // exactly the drift this rewrite exists to make impossible. Anything that
     // moves the country goes through movePublic() or erodeBase().
-    get approval() { return this.base + this.middleWith + this.rally; },
+    get approval() { return GameRules.Politics.approval(this); },
     set approval(v) {
       throw new Error('G.approval is derived from the blocs — use movePublic()/erodeBase()');
     },
     // The share actually in play, which is whatever the two fixed camps leave.
     // Never stored, so a difficulty cannot state three numbers that fail to add
     // up to a country.
-    get middleSize() { return 100 - this.base - this.opposed; },
+    get middleSize() { return GameRules.Politics.middleSize(this); },
 
     // Is the flagship out of the anti-ship envelope? Derived rather than stored:
     // with two independently-stationed decks there is no single fleet posture,
@@ -709,13 +690,7 @@ const Game = (() => {
     // be won without. That is the intended weight of the covert hall, and it is
     // why that hall alone carries a `surfaceBy` guarantee (see COVERT).
     nukeDegraded() {
-      let d = 0, max = 0;
-      for (const t of TARGETS) {
-        if (!t.enrichment) continue;
-        max += wt(t);
-        d += wt(t) * (100 - t.hp) / 100;
-      }
-      return max ? Math.round((d / max) * 100) : 0; // 0–100
+      return GameRules.Victory.degradation(TARGETS); // 0–100
     },
     // Iran's remaining ability to fight, 0–100, for the HUD meter:
     // missile force + navy + IRGC command, the set you must break to win.
@@ -738,18 +713,11 @@ const Game = (() => {
     // drift — which is the failure this replaces.
     warMachine() {
       const irgc = TARGETS.find(t => t.id === 'irgc-hq');
-      // pct is "how far to the bar", not "how much is destroyed": at the bar it
-      // reads 100% and the line ticks over. A gate met is a gate met.
-      const toward = (v, bar, full) => Math.max(0, Math.min(100,
-        Math.round(100 * (full - v) / (full - bar))));
-      return [
-        { key: 'missiles', label: 'missile force',
-          done: IranAI.missileStrength(true) <= 0.35, pct: toward(IranAI.missileStrength(true), 0.35, 2) },
-        { key: 'navy', label: 'navy',
-          done: IranAI.navalStrength(true) <= 0.8, pct: toward(IranAI.navalStrength(true), 0.8, 2) },
-        { key: 'command', label: 'IRGC command',
-          done: irgc.status === 'destroyed', pct: toward(irgc.hp, 0, 100) },
-      ];
+      return GameRules.Victory.warMachine({
+        missiles: IranAI.missileStrength(true), navy: IranAI.navalStrength(true),
+        irgcHp: irgc.hp, irgcDestroyed: irgc.status === 'destroyed',
+        missileBar: 0.35, navyBar: 0.8,
+      });
     },
     // warfighting capacity shattered: missile force and navy near zero, IRGC command gone
     //
@@ -797,8 +765,11 @@ const Game = (() => {
       // It does not weaken the covert case: Abu Musa's own note reasons that no
       // single hidden base should gate this, and at 0.276 on the scale it still
       // does not.
-      return IranAI.missileStrength(true) <= 0.35 && IranAI.navalStrength(true) <= 0.8 &&
-        irgc.status === 'destroyed';
+      return GameRules.Victory.warMachine({
+        missiles: IranAI.missileStrength(true), navy: IranAI.navalStrength(true),
+        irgcHp: irgc.hp, irgcDestroyed: irgc.status === 'destroyed',
+        missileBar: 0.35, navyBar: 0.8,
+      }).every((gate) => gate.done);
     },
     // The leadership target died — whether or not the task force came home.
     // 'pyrrhic' bought the same decapitation at the price of the whole team.
@@ -820,8 +791,10 @@ const Game = (() => {
       // what `dealBar` scales is only how much of the fighting has to be over
       // before the pragmatists can move, which is a judgement about Tehran's
       // politics rather than about the objective.
-      const warStr = IranAI.missileStrength() + IranAI.navalStrength(); // 0..4
-      return this.nukeDegraded() >= 100 && warStr <= this.dealBar();
+      return GameRules.Victory.dealProgress({
+        missiles: IranAI.missileStrength(), navy: IranAI.navalStrength(),
+        degradation: this.nukeDegraded(), bar: this.dealBar(),
+      }).open;
     },
     // ---- HOW FAR TEHRAN IS FROM THE TABLE (v2.05) ----
     // The negotiation gate, component by component, scored exactly the way
@@ -846,25 +819,9 @@ const Game = (() => {
     // to do is a number with an arm's name on it.
     dealProgress() {
       const m = IranAI.missileStrength(), n = IranAI.navalStrength(); // each 0..2
-      const deg = this.nukeDegraded();
-      const bar = this.dealBar();
-      // Same "how far to the bar" shape warMachine() uses, so a percentage here
-      // and a percentage in the objectives panel mean the same thing — and it
-      // reads against THIS level's bar, so 100% always means "the window is
-      // open" rather than "the window would be open on normal".
-      const pct = Math.max(0, Math.min(100, Math.round(100 * (4 - (m + n)) / (4 - bar))));
-      return {
-        open: this.negotiationReady(),
-        program: { done: deg >= 100, pct: Math.min(100, Math.round(deg)) },
-        machine: { done: m + n <= bar, pct },
-        // The arm with the most left in it, because the bar is on the SUM of two
-        // weighted means and there is no per-arm bar to clear — only the larger
-        // of the two numbers to bring down. Measured over 40 shared seeds on
-        // easy, a bot that re-sorts onto this the night the program finishes
-        // opens the window on turn 25 against 28 and wins 75% against 65%.
-        arm: m >= n ? 'missile force' : 'navy',
-        doctrine: m >= n ? 'counterforce' : 'maritime',
-      };
+      return GameRules.Victory.dealProgress({
+        missiles: m, navy: n, degradation: this.nukeDegraded(), bar: this.dealBar(),
+      });
     },
     // The odds the Omani channel closes tonight, as `doDiplo` rolls them. One
     // home, because the panel quotes this number and the resolver spends it:
@@ -1037,34 +994,10 @@ const Game = (() => {
     function write() {
       if (G.over) return;
       try {
-        const data = { version: VERSION, muted: AudioSys.isMuted(), fields: {}, targets: {} };
-        for (const f of FIELDS) data.fields[f] = G[f];
-        // condition is the source of truth; status is derived from it on load.
-        // Dispersal state travels with it — a launcher group that has driven out
-        // into the country, and whether anyone currently knows where it is —
-        // and so does the reconstitution bookkeeping: the night a site was last
-        // serviced, and whether it has ever been finished. A war reloaded
-        // without those has a SAM belt that comes back on the wrong schedule and
-        // pays a first-kill bump twice.
-        for (const t of TARGETS) {
-          data.targets[t.id] = {
-            hp: t.hp, dispersed: !!t.dispersed, located: !!t.located,
-            lastStruck: t.lastStruck || 0, killedOnce: !!t.killedOnce,
-            // and what the intelligence apparatus has managed to learn about a
-            // site that was never in the folder: the leads accumulated, and
-            // whether they have added up to a box on the plot or a target.
-            // `worked` is how many collection decks have already been flown
-            // against the box — a reload that dropped it would hand back every
-            // night the player spent narrowing it (see workFolder).
-            found: !!t.found, suspected: !!t.suspected, leads: t.leads || 0,
-            worked: t.worked || 0,
-            // and whether the tasking order has caught up with it yet. Without
-            // this a reload hands back a board the player has already been
-            // given — the JIPTL ramp restarting at turn 9 with the whole
-            // interior off the plot again.
-            released: !!t.released,
-          };
-        }
+        const data = GameRules.Save.serialize({
+          version: VERSION, muted: AudioSys.isMuted(), state: G,
+          fieldNames: FIELDS, targets: TARGETS,
+        });
         localStorage.setItem(KEY, JSON.stringify(data));
       } catch (e) { /* storage unavailable — play without saves */ }
     }
@@ -1072,7 +1005,10 @@ const Game = (() => {
     function read() {
       try {
         const data = JSON.parse(localStorage.getItem(KEY));
-        return data && data.version === VERSION ? data : null;
+        const checked = GameRules.Save.validate(data, {
+          version: VERSION, fieldNames: FIELDS, targetIds: TARGETS.map((t) => t.id),
+        });
+        return checked.ok ? data : null;
       } catch (e) { return null; }
     }
 
@@ -1093,15 +1029,16 @@ const Game = (() => {
   // damage and repair overnight, while ships and the nuclear sites move in whole
   // steps — 100 → 50 → 0 — and never come back.
   // ============================================================
-  const wearsDown = (t) => TARGET_REPAIR[t.type] !== undefined;
+  const wearsDown = (t) => GameRules.Targets.wearsDown(t, TARGET_REPAIR);
 
   function syncStatus(t) {
-    t.status = t.hp <= 0 ? 'destroyed' : t.hp < 100 ? 'damaged' : 'intact';
+    t.status = GameRules.Targets.status(t.hp);
   }
 
   function damageTarget(t, amount) {
-    t.hp = clamp(t.hp - amount, 0, 100);
-    syncStatus(t);
+    const result = GameRules.Targets.damage(t, amount);
+    t.hp = result.hp;
+    t.status = result.status;
     MapView.updateTarget(t);
   }
 
@@ -1129,7 +1066,7 @@ const Game = (() => {
     if (!wearsDown(t) && t.type !== 'tel') return;   // step-damage sites read true
     const spread = sharp ? SHARP_SPREAD : FRESH_SPREAD;
     G.intel[t.id] = {
-      hp: clamp(Math.round(t.hp + rand(-spread, spread)), 0, 100),
+      hp: GameRules.Assessment.observe(t.hp, spread, Random.int),
       turn: G.turn, sharp: !!sharp,
     };
   }
@@ -1137,19 +1074,10 @@ const Game = (() => {
   // The band the player is shown. Widens with age, and widens UPWARD faster
   // than down, because the thing that happens to an unobserved site is repair.
   function estimate(t) {
-    if (t.hp <= 0) return { lo: 0, hi: 0, mid: 0, known: true, age: 0 };
-    if (!wearsDown(t) && t.type !== 'tel') return { lo: t.hp, hi: t.hp, mid: t.hp, known: true, age: 0 };
-    const rec = G.intel[t.id];
-    if (!rec) return { lo: 100, hi: 100, mid: 100, known: true, age: 0 };  // never touched
-    const age = Math.max(0, G.turn - rec.turn);
-    const spread = (rec.sharp ? SHARP_SPREAD : FRESH_SPREAD) + AGE_SPREAD * age;
-    const growth = (TARGET_REPAIR[t.type] || 0) * age;
-    return {
-      lo: clamp(Math.round(rec.hp - spread), 0, 100),
-      hi: clamp(Math.round(rec.hp + spread + growth), 0, 100),
-      mid: clamp(Math.round(rec.hp + growth / 2), 0, 100),
-      known: false, age,
-    };
+    return GameRules.Assessment.estimate({
+      target: t, record: G.intel[t.id], turn: G.turn, repairRates: TARGET_REPAIR,
+      freshSpread: FRESH_SPREAD, sharpSpread: SHARP_SPREAD, ageSpread: AGE_SPREAD,
+    });
   }
 
   // ============================================================
@@ -1399,8 +1327,8 @@ const Game = (() => {
     const struckType = struck.feeds || struck.type;
     const gaps = covertGaps().filter(t => !t.suspected && t.leadFrom === struckType);
     if (!gaps.length) return null;
-    if (Math.random() > COVERT.leadChance * diff().covert) return null;
-    return addLead(gaps[Math.floor(Math.random() * gaps.length)], 1);
+    if (Random.random() > COVERT.leadChance * diff().covert) return null;
+    return addLead(gaps[Math.floor(Random.random() * gaps.length)], 1);
   }
 
   // ---- channel 3: the site gives itself away ----
@@ -1417,7 +1345,7 @@ const Game = (() => {
       const tell = t.tellAfter && TARGETS.find(x => x.id === t.tellAfter);
       const p = (tell && tell.status === 'destroyed') ? COVERT.tellLead : COVERT.ambientLead;
       let ev = null;
-      if (Math.random() < p * diff().covert) ev = addLead(t, 1);
+      if (Random.random() < p * diff().covert) ev = addLead(t, 1);
       // The floor, and a per-site override of it. A site the campaign cannot be
       // WON without needs a deadline early enough to leave room for the whole
       // remaining chain — resolve the box, order the aircraft, fly the mission,
@@ -1454,7 +1382,7 @@ const Game = (() => {
       // wasting their slot; with it, committing to a box is a plan with an end.
       const p = clamp((COVERT.folderFind - falloff + COVERT.folderPersist * (t.worked || 0)) * scale,
         COVERT.folderFloor, 0.94);
-      if (Math.random() < p) {
+      if (Random.random() < p) {
         t.found = true;
         t.suspected = false;
         t.worked = 0;
@@ -1485,9 +1413,9 @@ const Game = (() => {
       };
     }
 
-    const t = gaps[Math.floor(Math.random() * gaps.length)];
+    const t = gaps[Math.floor(Random.random() * gaps.length)];
     const p = clamp((COVERT.folderLead - falloff) * scale, COVERT.folderFloor, 0.95);
-    if (Math.random() < p) {
+    if (Random.random() < p) {
       const ev = addLead(t, COVERT.folderLeadYield);
       if (ev) return ev;
       return {
@@ -1684,7 +1612,7 @@ const Game = (() => {
     // — and it is the only thing either of these two rows is bought for, which
     // is why the demonstration's 30% is stated on its card in words a president
     // can weigh rather than left for them to discover.
-    const folded = Math.random() < o.coerce;
+    const folded = Random.random() < o.coerce;
     const events = [nuclearReleaseEvent(o, { dApproval, eroded, folded })];
     if (folded) return { events, result: buildResult('victory', 'capitulation') };
     return { events, result: null };
@@ -1995,7 +1923,7 @@ const Game = (() => {
     if (!hidden.length) return null;
     // a sweep is worth more when there is less country left to search
     const p = clamp(0.55 - 0.08 * (hidden.length - 1) + (G.coalition ? 0.05 : 0), 0.2, 0.7);
-    if (Math.random() >= p) {
+    if (Random.random() >= p) {
       return {
         cls: 'iran', title: 'LAUNCHER SWEEP — NO FIX', internal: true,
         text: 'Twelve hours of Reaper and Global Hawk time, every signals platform in the theater, and ' +
@@ -2003,7 +1931,7 @@ const Game = (() => {
           'from prepared hides and going dark inside fifteen minutes. The country is very large.',
       };
     }
-    const found = hidden[Math.floor(Math.random() * hidden.length)];
+    const found = hidden[Math.floor(Random.random() * hidden.length)];
     found.located = true;
     observe(found, true);
     MapView.updateTarget(found);
@@ -3104,10 +3032,10 @@ const Game = (() => {
     // and a shot on a little under half of those. Ignore every warning at full
     // strength and a deck is lost about one turn in twenty — enough that the
     // decision is real, not so much that standing forward is a slow suicide.
-    if (Math.random() >= 0.30 * naval) { G.threat = null; return null; }
+    if (Random.random() >= 0.30 * naval) { G.threat = null; return null; }
 
-    const src = live[Math.floor(Math.random() * live.length)];
-    const cv = exposed[Math.floor(Math.random() * exposed.length)];
+    const src = live[Math.floor(Random.random() * live.length)];
+    const cv = exposed[Math.floor(Random.random() * exposed.length)];
     G.threat = { srcId: src.id, cvId: cv.id, p: clamp(0.22 * naval, 0.1, 0.5) };
     return {
       cls: 'iran', title: `ANTI-SHIP WORKUP DETECTED — ${cvShort(cv)} HELD AT RISK`,
@@ -3150,7 +3078,7 @@ const Game = (() => {
       });
       return events;
     }
-    if (Math.random() >= th.p * surviving * exposure) {
+    if (Random.random() >= th.p * surviving * exposure) {
       events.push({
         cls: 'friendly', title: `ANTI-SHIP SALVO DEFEATED — ${cvShort(cv)} UNHARMED`,
         text: `The brigade shot. The screen's SM-6s and the ship's own defenses took the salvo apart well ` +
@@ -3167,7 +3095,7 @@ const Game = (() => {
   function strikeCarrier(cv, naval) {
     // an unlucky hit hurts; only a coordinated salvo from an intact navy has
     // any real chance of putting a supercarrier under
-    const sunk = Math.random() < (naval >= 1 ? 0.18 : 0.06);
+    const sunk = Random.random() < (naval >= 1 ? 0.18 : 0.06);
     AudioSys.play('aircraftLost', 600);
 
     if (sunk) {
@@ -3623,7 +3551,7 @@ const Game = (() => {
   // campaign since 2015 finishes aimpoints a carrier air wing arriving cold does
   // not. The BDA is sharp because CENTCOM watched it happen.
   function rsafService(t, out) {
-    const roll = Math.random();
+    const roll = Random.random();
     if (roll < HOUTHIS.saudiKill) damageTarget(t, 100);
     else if (roll < HOUTHIS.saudiDamage) damageTarget(t, wearsDown(t) ? PKG_DAMAGE : 50);
     else return false;
@@ -3686,12 +3614,12 @@ const Game = (() => {
 
     // ---- what they do while nobody is stopping them ----
     if (!spent) {
-      if (Math.random() < HOUTHIS.shipping * houthiBite(str)) {
+      if (Random.random() < HOUTHIS.shipping * houthiBite(str)) {
         // Zero has to be a real branch here: most of these are a hull holed and
         // a crew that got off, and a casualty count is the exception rather
         // than the rule. A prose function, not a string, because the number
         // appears in both places (see the rule above EV in ai.js).
-        const dead = Math.random() < 0.35 ? Math.max(1, Math.round(rand(1, 4) * houthiBite(str))) : 0;
+        const dead = Random.random() < 0.35 ? Math.max(1, Math.round(rand(1, 4) * houthiBite(str))) : 0;
         events.push(houthiScaled({
           cls: 'world',
           title: 'MERCHANT HULL STRUCK IN THE BAB AL-MANDAB APPROACHES',
@@ -3707,7 +3635,7 @@ const Game = (() => {
         }, str));
       }
 
-      if (Math.random() < HOUTHIS.saudi * houthiBite(str)) {
+      if (Random.random() < HOUTHIS.saudi * houthiBite(str)) {
         H.saudiStruck++;
         const place = ['Jizan', 'Abha', 'Najran', 'Khamis Mushait'][rand(0, 3)];
         events.push(houthiScaled({
@@ -3729,7 +3657,7 @@ const Game = (() => {
       // waterway with one missile — and the second step is deliberately the
       // easier of the two, because a lane insurers have already started pricing
       // out of is most of the way shut before anybody declares it.
-      if (G.mandab !== 'CLOSED' && Math.random() < HOUTHIS.strait * houthiBite(str)) {
+      if (G.mandab !== 'CLOSED' && Random.random() < HOUTHIS.strait * houthiBite(str)) {
         const closing = G.mandab === 'CONTESTED';
         events.push(houthiScaled({
           cls: 'world',
@@ -3754,7 +3682,7 @@ const Game = (() => {
     // negotiated reopening here the way there is with Hormuz: nobody in this war
     // has a phone number for Sanaa, so the lane reopens when the thing shooting
     // at it stops and not before.
-    if (G.mandab !== 'OPEN' && (spent || str < 1) && Math.random() < HOUTHIS.reopen) {
+    if (G.mandab !== 'OPEN' && (spent || str < 1) && Random.random() < HOUTHIS.reopen) {
       events.push({
         cls: 'friendly',
         title: 'BAB AL-MANDAB REOPENS TO COMMERCIAL TRAFFIC',
@@ -4139,7 +4067,6 @@ const Game = (() => {
     const raw = unsuppressed(pkg);
     // TLAMs fly under the SAM belt — air defense doesn't degrade a Tomahawk.
     // Its misses come from weather, targeting, or launch faults, not the threat.
-    const adPenalty = prof.ad * ad + (raw ? RAW_PENALTY : 0);
     // What it costs to fly outside the tasking order (see ATO in data.js). A
     // late frag is a package the staff had thirty-six hours less to plan: a
     // hasty target study, whatever tanker happens to be airborne, and a crew
@@ -4147,8 +4074,6 @@ const Game = (() => {
     // into adPenalty, because the planning modal names each penalty out loud
     // and "air defenses degrade this package" is the wrong sentence for it.
     const over = atoOver(pkg);
-    const surge = over * ATO.surgeEffects;
-    const surgeLoss = 1 + over * ATO.surgeLoss;
     const dmgBonus = target.hp < 100 ? 0.15 : 0;
     // What Iran has learned about the way this campaign is being flown. Fly one
     // platform into the ground and this is the bill for it (see IranAI.adaptStep).
@@ -4159,7 +4084,6 @@ const Game = (() => {
     // beside dmgBonus rather than onto pkg.base, so it is still bounded by the
     // same clamp and a package flown raw into a live belt does not get it back.
     const lvl = strikeScale();
-    const success = clamp(pkg.base - adPenalty - adaptPenalty - surge + dmgBonus + lvl.edge, 0.05, 0.95);
     // A packed bomber cell over a live SAM belt is not a risk, it is a funeral —
     // hence the higher cap when the tier is being flown outside its phase.
     //
@@ -4174,8 +4098,6 @@ const Game = (() => {
     // tired, at the end of a cycle, off a plan written in an hour, and the
     // things that kill aircrew with the belt already down are exactly the
     // things fatigue makes worse.
-    const lossRisk = clamp(((prof.attrition || 0) + prof.loss * ad * (raw ? RAW_LOSS : 1)) * surgeLoss,
-      0, raw ? 0.70 : 0.35);
     // What the player is buying: full effects on the good half of the success
     // band, half effects on the rest of it. Sites that wear down lose condition;
     // the buried nuclear sites take a whole step.
@@ -4186,10 +4108,17 @@ const Game = (() => {
     // follow up, and nothing about a sunk hull ever comes back.
     const gradual = wearsDown(target);
     const oneShot = target.type === 'ship';
+    const calculated = GameRules.Strike.estimate({
+      profile: prof, airDefense: ad, raw, rawPenalty: RAW_PENALTY,
+      rawLossMultiplier: RAW_LOSS, over, surgeEffects: ATO.surgeEffects,
+      surgeLoss: ATO.surgeLoss, base: pkg.base, adaptPenalty, damageBonus: dmgBonus,
+      levelEdge: lvl.edge, gradual, oneShot,
+    });
     return {
-      success, adPenalty, adaptPenalty, lossRisk, gradual, oneShot, raw,
-      over, surge, surgeLoss, slots: atoSlots(),
-      fullOdds: success * (oneShot ? 1 : gradual ? 0.5 : 0.6),
+      success: calculated.success, adPenalty: calculated.adPenalty, adaptPenalty,
+      lossRisk: calculated.lossRisk, gradual, oneShot, raw,
+      over, surge: calculated.surge, surgeLoss: calculated.surgeLoss, slots: atoSlots(),
+      fullOdds: calculated.fullOdds,
       // Scaled only for sites that wear down. A buried hall moves in whole steps
       // and a hull is on the bottom or she is not, so there is no such thing as
       // a heavier package against either — multiplying `50` there would be a
@@ -4197,6 +4126,43 @@ const Game = (() => {
       damage: gradual ? pkgDamage(pkg) * lvl.dmg : 50,
       tanker: tankerCost(target, pkg),
     };
+  }
+
+  // Resource writes enter the campaign through these two helpers. External
+  // mission systems use the exported spendResource API rather than assigning
+  // G.res directly; strike booking and recall use the same arithmetic.
+  function spendResource(key, amount) {
+    if (!Object.prototype.hasOwnProperty.call(G.res, key) || G.res[key] < amount) return false;
+    G.res[key] = GameRules.Resources.spend(G.res[key], amount);
+    return true;
+  }
+
+  function refillResource(key, amount, capacity) {
+    if (!Object.prototype.hasOwnProperty.call(G.res, key)) return false;
+    const cap = capacity == null ? G.caps[key] : capacity;
+    G.res[key] = GameRules.Resources.refill(G.res[key], amount, cap);
+    return true;
+  }
+
+  function moveWorld(amount) {
+    const before = G.world;
+    G.world = clamp(G.world + amount, 0, 100);
+    return G.world - before;
+  }
+
+  function moveOil(amount) {
+    const before = G.oil;
+    G.oil = Math.max(60, G.oil + amount);
+    return G.oil - before;
+  }
+
+  function addCasualties(amount) {
+    G.casualties.us += amount;
+    return G.casualties.us;
+  }
+
+  function noteAdaptation(asset, level) {
+    G.adaptSeen[asset] = level;
   }
 
   // Strikes take time. Authorizing a package commits the assets and puts the
@@ -4242,26 +4208,30 @@ const Game = (() => {
     // fuel in the air is booked before anything leaves the deck
     const { cost, ok } = tankersFor(target, pkg);
     if (!ok) return;
+    const bill = GameRules.Resources.strikeBill(pkg, {
+      resourceKey: resKey(pkg.asset), tankers: cost,
+      pgm: pgmLedger() ? pgmCost(pkg) : 0, surge: atoOver(pkg) > 0,
+    });
     // The boat pays for her own shot out of her tubes; everything else comes off
     // the theater magazine. Tomahawks come out of the finite reservoir as well
     // as the ready launchers — every round fired is one the war never gets back.
     if (pkg.sub) {
-      G.torpedoes = Math.max(0, (G.torpedoes ?? 0) - pkg.qty);
+      G.torpedoes = GameRules.Resources.spend(G.torpedoes ?? 0, bill.magazineAmount);
     } else if (pkg.escort === 'sm6') {
       // The interesting one. No Tomahawk left the ship and no ready launcher was
       // spent — what came out is the umbrella over Al Udeid and Al Dhafra, two
       // rounds of it, at the shoot-shoot rate the screen engages everything else
       // at (NAVAL_BMD.perTrack). One magazine, two missions.
-      G.bmdPool = Math.max(0, (G.bmdPool || 0) - pkg.qty);
+      G.bmdPool = GameRules.Resources.spend(G.bmdPool || 0, bill.magazineAmount);
     } else if (pkg.escort === 'nsm') {
-      G.nsmPool = Math.max(0, (G.nsmPool || 0) - pkg.qty);
+      G.nsmPool = GameRules.Resources.spend(G.nsmPool || 0, bill.magazineAmount);
     } else {
-      G.res[resKey(pkg.asset)] -= pkg.qty;
-      if (pkg.asset === 'cruise') G.tlamPool = Math.max(0, (G.tlamPool || 0) - pkg.qty);
+      spendResource(bill.readyAsset, bill.readyAmount);
+      if (bill.tlam) G.tlamPool = GameRules.Resources.spend(G.tlamPool || 0, bill.tlam);
     }
     // the bombs themselves, where anyone is counting them
-    if (pgmLedger()) G.pgm = Math.max(0, (G.pgm ?? 0) - pgmCost(pkg));
-    G.tankers -= cost;
+    if (bill.pgm) G.pgm = GameRules.Resources.spend(G.pgm ?? 0, bill.pgm);
+    G.tankers = GameRules.Resources.spend(G.tankers, bill.tankers);
 
     // the joint option is one-shot: committing it against either site spends it
     if (pkg.joint) { G.israelJointAvailable = false; syncJointPackages(); }
@@ -4338,7 +4308,7 @@ const Game = (() => {
     else if (pkg.escort === 'sm6') G.bmdPool = Math.min(bmdCapacity(), (G.bmdPool || 0) + pkg.qty);
     else if (pkg.escort === 'nsm') G.nsmPool = Math.min(NSM_LOAD, (G.nsmPool || 0) + pkg.qty);
     else {
-      G.res[resKey(pkg.asset)] += pkg.qty;
+      refillResource(resKey(pkg.asset), pkg.qty, Number.POSITIVE_INFINITY);
       if (pkg.asset === 'cruise') G.tlamPool = (G.tlamPool || 0) + pkg.qty;
     }
     // weapons that were never built up go back on the rack. No clamp against
@@ -5139,7 +5109,7 @@ const Game = (() => {
     const worldCost = (repeatTonight ? 0 : target.world) + (pkg.extraWorld || 0);
     G.world = clamp(G.world + worldCost, 0, 100);
     const est = computeStrike(target, pkg);
-    const roll = Math.random();
+    const roll = Random.random();
     let text;
 
     // One roll, three bands: full effects, half effects, nothing. A site that
@@ -5265,18 +5235,18 @@ const Game = (() => {
       // good nights fade into wallpaper and the bad nights all still count.
       ev.dApproval = movePublic(-2);
       text = pkg.sub
-        ? TORPEDO_MISS_REASONS[Math.floor(Math.random() * TORPEDO_MISS_REASONS.length)]
+        ? TORPEDO_MISS_REASONS[Math.floor(Random.random() * TORPEDO_MISS_REASONS.length)]
         : est.oneShot
-        ? SHIP_MISS_REASONS[Math.floor(Math.random() * SHIP_MISS_REASONS.length)]
+        ? SHIP_MISS_REASONS[Math.floor(Random.random() * SHIP_MISS_REASONS.length)]
         : pkg.asset === 'cruise'
-          ? TLAM_MISS_REASONS[Math.floor(Math.random() * TLAM_MISS_REASONS.length)]
+          ? TLAM_MISS_REASONS[Math.floor(Random.random() * TLAM_MISS_REASONS.length)]
           : 'Strike failed to achieve desired effects. Weather, decoys, and hardening are assessed as contributing factors.';
     }
 
     // Aircrew attrition vs the SAMs still standing at time-on-target. Losing the
     // aircraft is where this ends; whether it costs two names on a casualty list
     // or puts living Americans on the ground belongs to csar.js.
-    if (est.lossRisk > 0 && Math.random() < est.lossRisk) {
+    if (est.lossRisk > 0 && Random.random() < est.lossRisk) {
       G.stats.aircraftLost++;
       ev.dApproval = (ev.dApproval || 0) + movePublic(-4);
       ev.aircraftLost = true;   // reported as a chip on the report line, not in the summary
@@ -5532,8 +5502,7 @@ const Game = (() => {
   // permanently capped. Finish a battery once and that ground never carries
   // more than 60% of the threat it opened the war at, however many nights
   // Tehran is given to work on it.
-  const repairCeiling = (t) =>
-    (t.type === 'airdefense' && t.killedOnce) ? AD_RECONSTITUTION.cap : 100;
+  const repairCeiling = (t) => GameRules.Targets.repairCeiling(t, AD_RECONSTITUTION);
 
   function repairTargets() {
     // a decapitated command chain cannot organize a national repair effort:
@@ -5568,35 +5537,23 @@ const Game = (() => {
     const back = [];
     const returned = [];
     for (const t of TARGETS) {
-      if (!wearsDown(t) || t.hp >= repairCeiling(t)) continue;
-      if (G.struckThisTurn.includes(t.id)) continue;   // still burning
-      // ---- the reserve moves ----
-      // Rubble does not repair; a destroyed site is replaced. The `quiet` window
-      // is the decision: go back and keep the wreckage smoking and it stays
-      // wreckage, because the reserve will not roll a battery into a place that
-      // is still being serviced nightly. This runs on the national repair
-      // effort like everything else, so a decapitated command chain and a
-      // wrecked fuel network slow it down too.
-      if (t.hp <= 0) {
-        if (t.type !== 'airdefense') continue;
-        if (G.turn - (t.lastStruck || 0) < AD_RECONSTITUTION.quiet) continue;
-        const wasDown = t.status === 'destroyed';
-        t.hp = Math.min(AD_RECONSTITUTION.cap,
-          t.hp + Math.max(1, Math.round(AD_RECONSTITUTION.rate * eff)));
-        syncStatus(t);
-        MapView.updateTarget(t);
+      const result = GameRules.Targets.repair({
+        target: t, repairRates: TARGET_REPAIR, reconstitution: AD_RECONSTITUTION,
+        turn: G.turn, struck: G.struckThisTurn.includes(t.id), efficiency: eff,
+      });
+      if (!result) continue;
+      t.hp = result.hp;
+      t.status = result.status;
+      MapView.updateTarget(t);
+      if (result.reconstituted) {
         // The player is told the belt is back, and NOT told how strong it is —
         // observe() is deliberately not called. The stale intel record from
         // before the site died is what the estimate keeps working from, which
         // means the band opens up over exactly the nights the threat is
         // returning. That is the collection tasking earning its slot.
-        if (wasDown) returned.push(t.short);
+        if (result.returned) returned.push(t.short);
         continue;
       }
-      const rate = Math.max(1, Math.round(TARGET_REPAIR[t.type] * eff));
-      t.hp = Math.min(repairCeiling(t), t.hp + rate);
-      syncStatus(t);
-      MapView.updateTarget(t);
       // Note what is happening, not by how much: nobody is standing over these
       // sites with a clipboard. The player knows the crews are working and can
       // see their own estimate widen — the exact number is the thing they are
@@ -5838,7 +5795,7 @@ const Game = (() => {
           // lasting bonus while the pragmatists hold on, plus the sharper
           // temporary one during the immediate power vacuum.
           const p = G.dealOdds();
-          if (Math.random() < p) {
+          if (Random.random() < p) {
             G.negotiationsAccepted = true;
             G.diploUsed = true;
             UI.renderAll(G);
@@ -6378,7 +6335,7 @@ const Game = (() => {
     // A sidelined Israel is held by the gauge and nothing else: they are not in
     // this war yet, and there is no ally to be unpredictable about.
     const early = G.israelPosture !== 'sidelined' &&
-      G.israelPressure >= ISRAEL.earlyFloor && Math.random() < ISRAEL.earlyFly;
+      G.israelPressure >= ISRAEL.earlyFloor && Random.random() < ISRAEL.earlyFly;
     if (G.israelPressure < ISRAEL.fly && !early) { warningCall(); return null; }
 
     // They are going. Posture decides whose war it is — and a sidelined Israel
@@ -6398,7 +6355,7 @@ const Game = (() => {
     const service = (t, out) => {
       const kill = t.hardened ? E.hardKill : E.kill;
       const dmg = t.hardened ? E.hardDamage : E.damage;
-      const roll = Math.random();
+      const roll = Random.random();
       if (roll < kill) damageTarget(t, 100);
       else if (roll < dmg) damageTarget(t, wearsDown(t) ? PKG_DAMAGE : 50);
       else return false;
@@ -6430,7 +6387,7 @@ const Game = (() => {
     const civil = TARGETS.filter(t => t.type === 'infra' && t.hp > 0)
       .sort((a, b) => a.hp - b.hp).slice(0, ISRAEL.wildcardAimpoints);
     const wildHits = [];
-    const wild = civil.length > 0 && Math.random() < ISRAEL.wildcard;
+    const wild = civil.length > 0 && Random.random() < ISRAEL.wildcard;
     if (wild) for (const t of civil) service(t, wildHits);
 
     const bda = hits.length
@@ -6629,6 +6586,7 @@ const Game = (() => {
   // into its caller. A try around the outside would catch essentially nothing.
   let resolveGuard = false;    // a turn is inside the boundary right now
   let resolveWatchdog = 0;
+  let resolution = null;
   // Deliberately NOT on G and NOT in FIELDS: both are true only between END TURN
   // and close(), and busy() makes writing a save in that window impossible by
   // construction. A save can never observe them set.
@@ -6644,7 +6602,7 @@ const Game = (() => {
   // slowly is not a stall. So it re-arms while any dialog is on screen, and
   // guard() re-arms it on every hop — each leg gets the full budget rather than
   // the whole night sharing one.
-  const RESOLVE_TIMEOUT = 45000;
+  const RESOLVE_WATCHDOG = 15 * 60 * 1000;
 
   function armWatchdog() {
     clearTimeout(resolveWatchdog);
@@ -6652,8 +6610,8 @@ const Game = (() => {
       if (!resolveGuard) return;
       // a modal is up: the turn is waiting on a person, not stuck
       if (document.querySelector('.overlay:not(.hidden) .modal')) { armWatchdog(); return; }
-      recoverFromResolution(new Error(`turn resolution stalled for ${RESOLVE_TIMEOUT}ms`));
-    }, RESOLVE_TIMEOUT);
+      recoverFromResolution(new Error(`turn resolution watchdog stalled for ${RESOLVE_WATCHDOG}ms`));
+    }, RESOLVE_WATCHDOG);
   }
 
   // Turns "campaign destroyed" into "strange turn, keep playing."
@@ -6661,6 +6619,7 @@ const Game = (() => {
     if (!resolveGuard) return;   // already recovered, or the turn handed on cleanly
     resolveGuard = false;
     clearTimeout(resolveWatchdog);
+    if (resolution && resolution.diagnostics().stage !== 'idle') resolution.reset(err);
     console.error('CIC: turn resolution failed, recovering', err);
 
     // The map first, and through the teardown that already exists for this
@@ -6710,7 +6669,10 @@ const Game = (() => {
   // One hop of the resolution chain. `label` names the hop so a console trace
   // says where the night came apart.
   const guard = (label, fn) => function () {
-    if (resolveGuard) armWatchdog();   // this leg started; give it a fresh budget
+    if (resolveGuard) {
+      armWatchdog();   // final safety net
+      if (resolution) resolution.heartbeat();
+    }
     try { return fn.apply(this, arguments); }
     catch (err) {
       // Surfaced, never swallowed. A recovered freeze that leaves no stack is a
@@ -6720,6 +6682,12 @@ const Game = (() => {
       recoverFromResolution(err);
     }
   };
+
+  resolution = ResolutionMachine.create({
+    waitingOnPlayer: () => !!document.querySelector('.overlay:not(.hidden) .modal'),
+    onRecover: (error) => recoverFromResolution(error),
+    onTransition: () => { if (resolveGuard) armWatchdog(); },
+  });
 
   // Pressing END TURN opens with the watch floor's call, and nothing flies
   // until it has finished. Resolution below fills the map with launch clips,
@@ -6736,7 +6704,10 @@ const Game = (() => {
     setResolving(true);
     resolveGuard = true;      // from here to close(), the boundary is live
     armWatchdog();
-    AudioSys.playThen('strikeForce', guard('resolveTurn', resolveTurn));   // the night steps off
+    resolution.begin(() => {
+      AudioSys.playThen('strikeForce',
+        resolution.callback('opening-call', 'allied-missions', resolveTurn));
+    });
   }
 
   function resolveTurn() {
@@ -6760,7 +6731,7 @@ const Game = (() => {
     // force flow depends on, and the Hill's count of the dead — is deliberately
     // still resolved in the second half, after the salvo lands. Iran hitting
     // Haifa tonight has to be able to cost you Incirlik tonight, not next turn.
-    resolveMissions(guard('bda', (bda) => {
+    resolveMissions(resolution.callback('allied-missions', 'bda', (bda) => {
       // Israel moves between the BDA and Iran's answer — if they went tonight,
       // Tehran is responding to their strike as much as to yours
       const israeli = israelTurn();
@@ -6832,7 +6803,7 @@ const Game = (() => {
       const ours = [...bda, ...(israeli ? [israeli] : []), ...dispersals,
         ...repairs, ...phase, ...objectives, ...gaps, ...staffed, ...fleet];
 
-      MapView.whenFootageDone(guard('footage', () => {
+      MapView.whenFootageDone(resolution.callback('bda', 'allied-event', () => {
         // An ally's package flies on the strategic plot before the report that
         // explains it, in the same order the watch floor got it: tracks inbound
         // from the west first, prose afterwards. Nothing here can change an
@@ -6840,10 +6811,11 @@ const Game = (() => {
         // skips the animation loses only the picture.
         const allied = israeli && israeli.alliedStrike ? israeli.alliedTargets : null;
         MapView.alliedStrike(allied, guard('alliedStrike', () => {
-          if (!ours.length) { iranianResponse(); return; }
+          const respond = resolution.callback('allied-event', 'iranian-response', iranianResponse);
+          if (!ours.length) { respond(); return; }
           AudioSys.play('bdaReport');   // the watch floor reads the night back to you
           UI.showReport(`BATTLE DAMAGE ASSESSMENT — DAY ${day}, TURN ${G.turn}`, ours,
-            guard('iranianResponse', iranianResponse));
+            respond);
         }));
       }));
 
@@ -6874,7 +6846,8 @@ const Game = (() => {
 
         // Iran's salvos fly on the map — missiles, drone swarms, intercepts —
         // before the damage assessment lands and covers the screen
-        MapView.animateIranianAttacks(events, guard('retaliation', () => {
+        MapView.animateIranianAttacks(events,
+          resolution.callback('iranian-response', 'retaliation-report', () => {
           for (const ev of events) applyEvent(ev);
 
           // economy: oil carries a war premium set by Iran's remaining ability
@@ -7060,14 +7033,21 @@ const Game = (() => {
           recordTurn(all);
           const result = cutoff ? buildResult('defeat', 'cutoff') : checkEnd();
 
-          const close = guard('close', () => {
+          const close = resolution.callback('retaliation-report', 'close', () => {
             // the turn is over: the map animates at speed again and the button
             // goes back to END TURN for the next one
             MapView.setFastForward(false);
             setResolving(false);
             // a war that ended tonight has its own music: the arrival calls are
             // dropped rather than played under the endgame screen
-            if (result) { arrivalCalls = []; resolveGuard = false; clearTimeout(resolveWatchdog); finish(result); return; }
+            if (result) {
+              arrivalCalls = [];
+              resolveGuard = false;
+              clearTimeout(resolveWatchdog);
+              resolution.finish();
+              finish(result);
+              return;
+            }
             nextTurn();
             // The turn is safely handed on, so the boundary stands down HERE and
             // not at the top of close(): a throw between setResolving(false) and
@@ -7076,6 +7056,7 @@ const Game = (() => {
             // already cost the player nothing but a leader call.
             resolveGuard = false;
             clearTimeout(resolveWatchdog);
+            resolution.finish();
             // This is the quiet the arrival calls were held for — the reports are
             // closed and nothing else is talking (see arrivalCalls). Paris was
             // always going to be a night behind London, so the second coalition
@@ -7254,45 +7235,15 @@ const Game = (() => {
 
   // ---- endings ----
   function checkEnd() {
-    if (G.over) return null;
-    // primary win: the nuclear program is gone and Iran can no longer fight
-    if (G.nukeDegraded() >= 100 && G.iranBroken()) return buildResult('victory', 'military');
-    // The race the whole war was against: they got there first. Through v2.17
-    // this fired on the tick the progress crossed, so the test and the ending
-    // were the same instant. They are now NUCLEAR.window turns apart — the
-    // crossing is stamped in breakoutTick and this reads the clock it started —
-    // and what the ending describes is the weapon leaving the assembly building
-    // rather than the test itself. A tactical release defuses it; nothing else
-    // does, and running out the window is the default because doing nothing is
-    // what most presidents in this position would in fact do.
-    if (G.nuclear.tested && !G.nuclear.defused &&
-        G.turn - G.nuclear.testedTurn >= NUCLEAR.window) return buildResult('defeat', 'breakout');
-    // the losses are military and political:
-    if (G.casualties.us >= casualtyLimit()) return buildResult('defeat', 'casualties');
-    // An approval collapse means two different things depending on when it
-    // happens, and they are not the same ending. Inside the plan the country
-    // turned on the president over how the war was being fought — impeachment.
-    // Past the plan it simply outlasted the country's patience, which is what
-    // the old turn-30 wall used to model, so the wall's two endings live here
-    // now: culminated for nothing, or frozen with the program mostly gone.
-    if (G.approval <= collapseAt()) {
-      if (G.turn <= G.softCap) return buildResult('defeat', 'impeachment');
-      return G.nukeDegraded() < 50
-        ? buildResult('defeat', 'exhaustion')
-        : buildResult('stalemate', 'time');
-    }
-    // The strait wall was 7 and it was calibrated against a game whose campaigns
-    // ended on turn 7 — it could barely fire, so nobody noticed it was brittle.
-    // With v1.65's campaigns running to twenty turns it became the single most
-    // common way competent play lost: HALF of scripted campaigns died here, and
-    // the median longest closed run was exactly 7, i.e. wars ran up to the wall
-    // and stopped on it. A closure is already punished hard and continuously —
-    // a $55 premium on the barrel, and the approval that costs every night — so
-    // the instant loss on top of it was charging twice for one Iranian decision.
-    // Twelve is still a strait shut for most of a week and a half, which is a
-    // genuine economic catastrophe rather than a bad fortnight.
-    if (G.hormuzClosedTurns >= HORMUZ_LIMIT || G.oil >= 240) return buildResult('defeat', 'economy');
-    return null;
+    const ending = GameRules.Victory.ending({
+      over: G.over, degradation: G.nukeDegraded(), iranBroken: G.iranBroken(),
+      nuclearTested: G.nuclear.tested, nuclearDefused: G.nuclear.defused,
+      nuclearTestedTurn: G.nuclear.testedTurn, nuclearWindow: NUCLEAR.window,
+      turn: G.turn, casualties: G.casualties.us, casualtyLimit: casualtyLimit(),
+      approval: G.approval, collapseAt: collapseAt(), softCap: G.softCap,
+      hormuzClosedTurns: G.hormuzClosedTurns, hormuzLimit: HORMUZ_LIMIT, oil: G.oil,
+    });
+    return ending ? buildResult(ending.kind, ending.reason) : null;
   }
 
   // ---- grading ----
@@ -7826,7 +7777,7 @@ const Game = (() => {
 
     // Tehran's war plan, and how far along the centrifuges already are
     const plans = Object.keys(IRAN_POSTURES);
-    G.iranPosture = plans[Math.floor(Math.random() * plans.length)];
+    G.iranPosture = plans[Math.floor(Random.random() * plans.length)];
     G.postureKnown = false;
     G.breakout = {
       progress: rand(0, 18),   // the program did not start the day the war did
@@ -7881,7 +7832,7 @@ const Game = (() => {
     // See HOUTHIS in data.js — the IRGC check happens on the entry turn itself,
     // not here, because what it asks is what the president has done by then.
     G.houthi = {
-      active: Math.random() < HOUTHIS.chance,
+      active: Random.random() < HOUTHIS.chance,
       entered: false,
       enterTurn: rand(HOUTHIS.enterMin, HOUTHIS.enterMax),
       saudiStruck: 0, saudiIn: false, saudiSince: 0, saudiSorties: 0,
@@ -7904,7 +7855,7 @@ const Game = (() => {
     G.intel[opener.id] = { hp: opener.hp, turn: 1, sharp: true };
 
     // and the Strait does not always open quiet
-    if (Math.random() < 0.25) G.hormuz = 'CONTESTED';
+    if (Random.random() < 0.25) G.hormuz = 'CONTESTED';
 
     // nothing has deployed yet and nobody owns the sky
     G.forceFlow = { landed: [], f35: 0, fighters: 0, tanker: 0, rep: 0 };
@@ -8024,6 +7975,9 @@ const Game = (() => {
   // airDefenseWeight is exported read-only for the tactical scope's threat ring —
   // the scope dramatizes the number, it never feeds back into the strike math.
   return { computeStrike, executeStrike, recallMission, doDiplo, endTurn, afterAction,
+    // Resource mutation boundary. Standalone mission systems (CSAR and JSOC)
+    // book their aircraft here rather than assigning Game.G.res themselves.
+    spendResource, refillResource, moveWorld, moveOil, addCasualties, noteAdaptation,
     // The country, and the only two doors into it. csar.js and specops.js both
     // write approval and both live in their own IIFE, so without these they
     // would each need a private copy of the bloc arithmetic — which is how the
@@ -8093,5 +8047,8 @@ const Game = (() => {
     // the southern front, for the council panel — `houthiStrength` is what the
     // readout draws and `reachesYemen` is why the aimpoints are greyed out
     houthiStrength, reachesYemen, yemenTargets,
+    // Read-only turn-resolution diagnostics for fault reports and development
+    // tooling. Runtime controller state is intentionally not persisted on G.
+    resolutionStatus: () => resolution.diagnostics(),
     FORD_TRANSIT_TURNS, B2_TRANSIT_TURNS, HEAVY_TRANSIT_TURNS, WAR_POWERS_TURN, HORMUZ_LIMIT, G };
 })();

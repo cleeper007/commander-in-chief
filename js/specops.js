@@ -14,7 +14,7 @@
 const SpecOps = (() => {
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const rand = (a, b) => a + Math.floor(Random.random() * (b - a + 1));
 
   const ISR_CAP = 2;
 
@@ -176,14 +176,14 @@ const SpecOps = (() => {
   // failure   — everything goes wrong
   function pickBranch(G) {
     const { p } = odds(G);
-    if (Math.random() < p) {
+    if (Random.random() < p) {
       // a better intel picture is what buys a quiet night rather than a loud one
       const cleanOdds = 0.34 + Math.min(G.isrPrep, ISR_CAP) * 0.13;
-      return Math.random() < cleanOdds ? 'clean' : 'heloDown';
+      return Random.random() < cleanOdds ? 'clean' : 'heloDown';
     }
     // failing to get out is not the same as failing to kill him: often enough
     // the team trades itself for the target
-    return Math.random() < 0.42 ? 'mixed' : 'failure';
+    return Random.random() < 0.42 ? 'mixed' : 'failure';
   }
 
   // ============================================================
@@ -396,17 +396,17 @@ const SpecOps = (() => {
 
   // Both success branches roll the same question: who picks up the pieces.
   function successAftermath(G, events) {
-    if (Math.random() < 0.45) {
+    if (Random.random() < 0.45) {
       const c = rand(4, 10);
-      G.casualties.us += c;
-      G.oil += 8;
+      Game.addCasualties(c);
+      Game.moveOil(8);
       events.push({
         cls: 'iran', title: 'Leaderless IRGC units lash out',
         text: `Before the paralysis sets in, a rogue missile brigade empties its launchers at US positions on standing orders no one is alive to countermand. ${c} Americans are dead in a retaliation nobody in Tehran ordered.`,
         casualties: c, dOil: 8,
       });
     }
-    if (Math.random() < 0.5) {
+    if (Random.random() < 0.5) {
       G.negotiationMomentum += 0.15;
       events.push({
         cls: 'world', title: 'Succession faction signals interest in an off-ramp',
@@ -441,8 +441,8 @@ const SpecOps = (() => {
     heloDown(G, events) {
       G.raid = 'success';
       const heloGain = Game.movePublic(6);
-      G.world = clamp(G.world - 3, 0, 100);
-      G.casualties.us += 1;
+      Game.moveWorld(-3);
+      Game.addCasualties(1);
       G.stats.aircraftLost++;
       G.regimeChaosTurns = 2;
       events.push({
@@ -456,9 +456,9 @@ const SpecOps = (() => {
     mixed(G, events) {
       G.raid = 'pyrrhic';
       const mixedCost = Game.movePublic(-3);
-      G.world = clamp(G.world - 5, 0, 100);
+      Game.moveWorld(-5);
       const c = rand(10, 16);
-      G.casualties.us += c;
+      Game.addCasualties(c);
       G.stats.aircraftLost += 2;
       G.hostageCrisis = true;
       G.regimeChaosTurns = 2;
@@ -467,7 +467,7 @@ const SpecOps = (() => {
         text: `They killed him. Positive identification was passed before the net went quiet. Then both helicopters were destroyed, the assault element was surrounded in the main house, and it ended the way it was always going to end without a ride home. ${c} Americans are dead; the survivors are in IRGC custody. The Supreme Leader is dead and so is the task force, and the country will spend a generation arguing about whether that was a trade worth making.`,
         casualties: c, dApproval: mixedCost, dWorld: -5,
       });
-      if (Math.random() < 0.55) {
+      if (Random.random() < 0.55) {
         G.regimeErratic = true;
         events.push({
           cls: 'iran', title: 'Hardline remnant seizes the security organs',
@@ -490,9 +490,9 @@ const SpecOps = (() => {
       // decision, and it is the president's alone. See APPROVAL.erode.
       const failCost = Game.movePublic(-9);
       Game.erodeBase(APPROVAL.erode.raidLost);
-      G.world = clamp(G.world - 7, 0, 100);
+      Game.moveWorld(-7);
       const c = rand(9, 14);
-      G.casualties.us += c;
+      Game.addCasualties(c);
       G.stats.aircraftLost += 2;
       G.hostageCrisis = true;
       events.push({
@@ -574,10 +574,10 @@ const SpecOps = (() => {
     // The night is decided here, before anything is drawn.
     const branch = pickBranch(G);
 
-    G.res.specops = 0;
+    if (!Game.spendResource('specops', 1)) return;
     G.raidThisTurn = true;
     // the insert is an act the world sees, whatever happens on the objective
-    G.world = clamp(G.world - 4, 0, 100);
+    Game.moveWorld(-4);
     lock(true);
     UI.renderAll(G);
 

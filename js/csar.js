@@ -16,7 +16,7 @@
 const CSAR = (() => {
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const rand = (a, b) => a + Math.floor(Random.random() * (b - a + 1));
 
   let running = false;   // recovery in progress: the war is locked out
 
@@ -95,7 +95,7 @@ const CSAR = (() => {
 
     // Ejection: modern seats work more often than not, and a working seat is
     // what turns a casualty report into a rescue problem.
-    if (Math.random() >= 0.62) {
+    if (Random.random() >= 0.62) {
       Aircrew.setStatus(G, aboard, 'kia', G.turn);
       return {
         casualties: lost.crew,
@@ -106,7 +106,7 @@ const CSAR = (() => {
     }
 
     const km = rand(18, 70);
-    const dir = DIRS[Math.floor(Math.random() * DIRS.length)];
+    const dir = DIRS[Math.floor(Random.random() * DIRS.length)];
     G.downed = {
       callsign, type: lost.air, crew: lost.crew,
       // the roster entries for the people on the ground. `crew` stays a count
@@ -223,7 +223,7 @@ const CSAR = (() => {
     }
 
     d.turnsOut++;
-    if (Math.random() < captureRisk(G)) return capture(G, 'timeout');
+    if (Random.random() < captureRisk(G)) return capture(G, 'timeout');
 
     return {
       cls: 'iran', title: `${d.callsign} STILL EVADING — SEARCH TIGHTENING`, internal: true,
@@ -489,11 +489,11 @@ const CSAR = (() => {
   // disaster — the rescue becomes the story
   function pickBranch(G) {
     const { p } = odds(G);
-    if (Math.random() < p) {
+    if (Random.random() < p) {
       const cleanOdds = 0.45 + (G.downed.isr ? 0.15 : 0);
-      return Math.random() < cleanOdds ? 'clean' : 'costly';
+      return Random.random() < cleanOdds ? 'clean' : 'costly';
     }
-    return Math.random() < 0.5 ? 'partial' : 'disaster';
+    return Random.random() < 0.5 ? 'partial' : 'disaster';
   }
 
   // ============================================================
@@ -635,11 +635,11 @@ const CSAR = (() => {
       // in a campaign at most — and a country that got bored of rescued
       // aircrew would be a country this game has no business modelling.
       const cleanGain = Game.movePublic(8);
-      G.world = clamp(G.world + 3, 0, 100);
+      Game.moveWorld(3);
       events.push({
         cls: 'friendly', title: `RECOVERY COMPLETE — ${d.callsign} IS OUT`,
         text: `${crewPhrase(d, true)} ${Txt.are(d.crew)} aboard the recovery ship, dehydrated ` +
-          `and intact, ${Math.round(4 + Math.random() * 6)} hours after ejecting over hostile ground. ` +
+          `and intact, ${Math.round(4 + Random.random() * 6)} hours after ejecting over hostile ground. ` +
           `Nobody in the rescue package was hurt. The footage Tehran was preparing to run tonight does ` +
           `not exist, and the picture the country gets instead is a flight suit walking off a ramp under ` +
           `its own power. There is no target on that map worth what this is worth at home.`,
@@ -650,7 +650,7 @@ const CSAR = (() => {
     costly(G, d, events) {
       G.stats.aircrewRescued += d.crew;
       Aircrew.setStatus(G, aboardOf(G, d), 'recovering', G.turn);
-      G.casualties.us += 1;
+      Game.addCasualties(1);
       const costlyGain = Game.movePublic(5);
       events.push({
         cls: 'friendly', title: `RECOVERY COMPLETE — ONE PARARESCUEMAN KILLED`,
@@ -688,7 +688,7 @@ const CSAR = (() => {
       // that does this.
       const partialCost = Game.movePublic(saved ? -6 : -9);
       Game.erodeBase(APPROVAL.erode.aircrewTaken);
-      G.world = clamp(G.world - 3, 0, 100);
+      Game.moveWorld(-3);
       const out = on[0], left = on[1];
       events.push({
         cls: 'iran', title: saved
@@ -716,7 +716,7 @@ const CSAR = (() => {
       Aircrew.setStatus(G, aboardOf(G, d), 'pow', G.turn);
       G.stats.aircraftLost += 2;
       const c = rand(4, 9);
-      G.casualties.us += c;
+      Game.addCasualties(c);
       // The worst single event in the game, and the only one that cracks the
       // base twice over: prisoners on television AND a task force that did not
       // come out. Both are charged, because they are two different failures and
@@ -724,7 +724,7 @@ const CSAR = (() => {
       // president made, on top of the shootdown that was not.
       const disasterCost = Game.movePublic(-15);
       Game.erodeBase(APPROVAL.erode.hostages + APPROVAL.erode.raidLost);
-      G.world = clamp(G.world - 8, 0, 100);
+      Game.moveWorld(-8);
       events.push({
         cls: 'iran', title: 'RECOVERY FORCE DESTROYED — THE RESCUE IS NOW THE STORY',
         text: `The beacon was a trap and the package flew into it. A Jolly went in on short final with a ` +
@@ -799,7 +799,7 @@ const CSAR = (() => {
     const d = G.downed;
     const branch = pickBranch(G);   // decided here, before anything is drawn
 
-    G.res.fighters -= 1;            // the fighter escort is a real sortie
+    if (!Game.spendResource('fighters', 1)) return; // the fighter escort is a real sortie
     G.downed = null;                // one attempt: the situation resolves tonight
     syncMap(G);
     lock(true);

@@ -1,0 +1,9 @@
+{
+  "name": "commander-in-chief",
+  "private": true,
+  "scripts": {
+    "lint": "node tools/lint.js",
+    "test": "node tests/run.js",
+    "check": "npm run lint && npm test"
+  }
+}

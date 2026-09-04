@@ -9,6 +9,9 @@ while the casualty count, the home front, and the global economy grind against y
 > invented and abstracted for gameplay, in the tradition of DEFCON, Twilight Struggle,
 > and Command: Modern Operations. It depicts no real events and endorses no policy.
 
+Developer reference: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) maps every
+state field, mutation boundary, exported API, script dependency, and turn-resolution stage.
+
 ## Screenshots
 
 <!-- Add screenshots here, e.g.: -->

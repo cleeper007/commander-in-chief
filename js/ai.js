@@ -3,9 +3,9 @@
 // ============================================================
 
 const IranAI = (() => {
-  const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  const chance = (p) => Math.random() < p;
+  const rand = (a, b) => a + Math.floor(Random.random() * (b - a + 1));
+  const pick = (arr) => arr[Math.floor(Random.random() * arr.length)];
+  const chance = (p) => Random.random() < p;
 
   // How much of Iran's missile force still functions (scales retaliation).
   // Read off each base's condition track, so a brigade worn down to 30% throws
@@ -405,7 +405,7 @@ const IranAI = (() => {
     for (const asset of ['cruise', 'f35', 'fighter', 'stealth', 'heavy']) {
       const lvl = adaptLevel(asset);
       if (lvl <= (G.adaptSeen[asset] || 0)) continue;
-      G.adaptSeen[asset] = lvl;
+      Game.noteAdaptation(asset, lvl);
       const pool = ADAPT_TEXT[asset];
       return {
         cls: 'iran', title: `IRAN ADAPTS — ${LABEL[asset]} EFFECTIVENESS DEGRADED`,
@@ -1788,7 +1788,7 @@ const IranAI = (() => {
     if (liveTels().some(t => !t.located)) {
       h.push('PENTAGON CONCEDES IRANIAN MOBILE LAUNCHERS REMAIN "UNLOCATED AND ACTIVE"');
     }
-    const fillers = [...FILLER_HEADLINES].sort(() => Math.random() - 0.5).slice(0, 3);
+    const fillers = [...FILLER_HEADLINES].sort(() => Random.random() - 0.5).slice(0, 3);
     return [...h, ...fillers];
   }
 
