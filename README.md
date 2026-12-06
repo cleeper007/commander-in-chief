@@ -21,7 +21,7 @@ Repository guides:
 - [Architecture and invariants](docs/ARCHITECTURE.md)
 - [Canonical scenario facts](docs/CANONICAL-FACTS.md)
 - [Mode roadmap](ROADMAP-MODES.md)
-- [Balance notes](BALANCE-TIER1.md)
+- [Balance history: the July 2026 Tier 1 pass](BALANCE-TIER1.md)
 - [World-map specification](WORLDMAP-SPEC.md)
 
 ## Screenshots
@@ -168,7 +168,10 @@ Capacity comes from the decks, from basing, and — increasingly — from the **
 force flow**. The carriers are what is there on night one. Everything else is a machine
 that takes weeks to spin up and then does not stop: squadrons out of CONUS and USAFE,
 the tanker wings with them, six waves across the campaign. By week three there is
-simply more of everything, and a night that opened with two packages can carry five.
+simply more of everything. The nightly tasking order opens at three planned packages
+and grows by half a package for every wave that lands. You can fly past the plan as a
+*late frag*, but each extra package flies worse, raises the aircrew risk, and charges
+crew-rest debt against tomorrow's plan.
 
 Every wave needs a ramp to land on, and ramps are what world opinion buys. Lose the
 basing tier a wave needs and it holds at its staging field until the politics are
@@ -311,7 +314,7 @@ that happens, and *only* when that happens:
   destroyed on the objective — a downed Jolly, a downed Sandy, up to nine dead, and
   more Americans in IRGC custody than the shootdown created.
 
-Night turns (18:00) help. Rolled-back SAM belts help. A carrier forward helps. Time
+Night turns help: the 20:00 ET turn is 03:30 over Iran. Rolled-back SAM belts help. A carrier forward helps. Time
 does not. The failure cases are the harshest political outcomes in the game — a failed
 rescue costs 15 points of approval and 8 of world opinion — and a clean one is worth
 more at home than any target on the map.
@@ -329,7 +332,10 @@ The counterpart is that **Iran repairs overnight**. Any damaged site you don't p
 ordnance on this turn gets crews, spare radars and fill dirt, and climbs back toward
 full — fastest at command nodes (+14/turn), slowest at oil infrastructure (+5/turn),
 and slower across the board once the IRGC command complex is degraded. **Zero is
-permanent**: nobody reconstitutes rubble mid-war. The practical consequence is that
+permanent** for everything except air defense: nobody reconstitutes rubble mid-war. A
+destroyed SAM site is the exception. Leave it unvisited for four nights and a
+replacement battery arrives from the national reserve. That battery can never repair
+past 60%, so killing a site is permanent degradation, not permanent removal. The practical consequence is that
 concentration beats spread — two packages on one target in the same turn kills it,
 one package a turn just keeps it wounded while you pay for it.
 
@@ -361,8 +367,9 @@ warhead does not touch the hull, it takes the water out from under it.
 
 ### Each turn you can
 
-- **Lay on strikes** — click any Iranian target on the map, pick a strike package,
-  review estimated success / time on target / risks, and authorize. **Strikes take
+- **Lay on strikes** — on normal and hard, click any Iranian target on the map, pick a
+  strike package, review estimated success / time on target / risks, and authorize. On
+  easy, the staff briefs complete courses of action and you sign one. **Strikes take
   time**: authorizing commits the assets and puts the mission *in flight* — fighter
   and TLAM packages arrive at the end of the turn, with battle damage assessment in
   the battle report; B-2s transiting from Diego Garcia take two turns. Missions
@@ -425,7 +432,7 @@ step away, and the mute toggle in the status bar to silence sound effects.
   clock.
 - **If you have aircrew on the ground, go the first night.** Waiting a turn is the one
   thing that worsens the recovery odds and the capture odds at the same time. Push ISR
-  *and* launch in the same turn — it costs the diplomatic action slot, not the clock.
+  *and* launch in the same turn — it costs the intelligence slot, not the clock.
 - **Tempo is everything.** Iran does not stop shooting because you did, and its war
   machine spins up over the first days. Every turn it survives is a turn it spends
   killing Americans.
@@ -528,11 +535,7 @@ The game is fully static and deploys from the repository root.
 (Alternatively, use the `/docs` folder method by moving the files into `docs/`, or a
 `gh-pages` branch — the root-of-`main` method is the simplest for this layout.)
 
-## License
-
-[MIT](LICENSE)
-
-# Deterministic campaign replay
+## Deterministic campaign replay
 
 Every new war has a campaign seed, shown in problem-report diagnostics and the
 endgame record. Gameplay randomness is saved with the campaign, so continuing a
@@ -550,3 +553,7 @@ Run the determinism regression suite with:
 ```sh
 node tests/determinism.test.js
 ```
+
+## License
+
+[MIT](LICENSE)

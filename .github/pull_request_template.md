@@ -1,12 +1,10 @@
 ## Release scope
 
 - [ ] Linked accountable issue:
-- [ ] This change is allowed during the temporary feature freeze: bug fix,
-      testability, documentation, or accessibility.
 - [ ] If this is a balance change, the linked issue contains deterministic
       before/after evidence.
-- [ ] This does not add a new mechanic, target, event chain, audiovisual set
-      piece, or unrelated feature work.
+- [ ] If this adds or changes state on `G`, the field is on the save allowlist
+      and `VERSION` was bumped where the meaning of saved state changed.
 
 ## Verification
 

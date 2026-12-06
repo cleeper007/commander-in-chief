@@ -1,5 +1,22 @@
 # Tier 1 balance work — handoff
 
+> **Status (December 2026): closed. This file is a historical record.**
+>
+> - Items 1 and 2 shipped in v1.27 and v1.28.
+> - Item 3 was superseded. v2.13 replaced the approval accumulator with the
+>   three-bloc model (`base`, `middleWith`, `rally`; see `APPROVAL` in
+>   `js/data.js`). That model meets this item's goal (approval acts as a level,
+>   not a balance) by a different method. Do not implement the sketch below.
+> - The force-flow note under item 2 no longer reproduces. A December 2026
+>   headless probe on all three levels found waves landing on turns 3 and 5. They
+>   stop only when the basing tier a wave needs is lost, which is the intended stall.
+> - The keyboard gap under Tier 3 is fixed. The strike modal's package list is a
+>   `radiogroup` with a roving tabindex. The CSAR and SpecOps orders are real
+>   `<button>` elements.
+> - The Tier 2 list is partly done. The enrichment clock (v2.19) and the
+>   negotiation on-ramp (v2.05) cover two of its items. The rest are still open
+>   ideas, not commitments.
+
 Three changes that together fix "the war is over by turn 8 of 30." Items 1 and 2
 are **done and verified**; item 3 is specced below and not started.
 

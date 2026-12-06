@@ -1,10 +1,14 @@
 # Temporary feature freeze
 
-- Status: **active**
+- Status: **lifted on 2026-12-05 by the release owner**
 - Baseline: `v2.38` at `4858e2ee82852a9bc1b07ae2c387c4c7dbe435b4`
-- Ends: after Phase 2 is complete and its verification issues are accepted
+- Ended: Phase 0–6 stabilization work shipped (through `6eb0e1c`, v2.41)
 
-The release is in a temporary feature freeze so every change can be compared
+Parked work (new mechanics, targets, event chains and set pieces) may now
+re-enter the backlog and the next milestone. The rest of this file is the
+policy as it stood during the freeze, kept for the record.
+
+The release was in a temporary feature freeze so every change can be compared
 with the recorded v2.38 baseline in `tests/baselines/v2.38.json`.
 
 Release tracking:
