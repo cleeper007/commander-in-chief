@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1920px;height:1080px;background:#000;overflow:hidden}
+body{font-family:"SF Mono","JetBrains Mono",Menlo,monospace;color:#c8d4e8;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+body::after{content:"";position:fixed;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 4px);pointer-events:none}
+.tag{color:#ff4d4d;letter-spacing:.5em;font-size:22px;margin-bottom:46px;opacity:.9}
+.big{font-size:76px;letter-spacing:.22em;font-weight:700;color:#fff;line-height:1.35}
+.big.red{color:#ff4d4d}.big.amber{color:#ffb347}
+.sub{margin-top:34px;font-size:30px;letter-spacing:.3em;color:#ffb347}
+.small{margin-top:60px;font-size:24px;letter-spacing:.28em;color:#8796ad}
+.title{font-size:120px;letter-spacing:.24em;font-weight:800;color:#fff;text-shadow:0 0 40px rgba(255,77,77,.25)}
+.rule{width:820px;height:2px;background:linear-gradient(90deg,transparent,#ff4d4d,transparent);margin:40px auto}
+</style></head><body><div id="c"></div><script>
+const q=decodeURIComponent(location.hash.slice(1));document.getElementById('c').innerHTML=q;</script></body></html>
