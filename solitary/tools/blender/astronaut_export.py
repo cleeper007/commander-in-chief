@@ -77,6 +77,17 @@ def screen_art():
     p = [(14 + i * 3, 168 + (-9 if i % 19 == 9 else 5 if i % 19 == 10 else 0)) for i in range(77)]; d.line(p, fill=l, width=2); im.save(f'{W}/screen.png')
 screen_art()
 
+# close the inner end of each shoulder ball: it shows when the arm reaches forward
+for p in parts:
+    if not p['name'].startswith('shoulder'): continue
+    r0 = np.where(p['st'][:, 0] < .5)[0]; r0 = r0[np.argsort(p['st'][r0, 1])]; sg = 1 if p['side'] == '.L' else -1; ax = np.array([sg, 0, 0.]); c = np.array(S.SH) * [sg, 1, 1]; n = len(p['v'])
+    v = [p['v']]; nn = [p['n']]; uv = [p['uv']]; t = [p['t']]; w = {b: [x] for b, x in p['w'].items()}
+    d = p['v'][r0] - c; d /= np.linalg.norm(d, axis=1, keepdims=True); prev = r0
+    for k, f in enumerate((.5, 0.)):
+        q = d.copy(); q[:, 1:] *= f; q[:, 0] = -sg * np.sqrt(np.maximum(1 - (q[:, 1:]**2).sum(1), 0)); v.append((c + q * .1105).astype('f4')); nn.append(q.astype('f4')); uv.append(p['uv'][r0]); cur = np.arange(len(r0)) + n + k * len(r0)
+        for b in w: w[b].append(p['w'][b][r0])
+        a = np.stack([prev[:-1], prev[1:], cur[1:], cur[:-1]], 1); tr = np.concatenate([a[:, [0, 1, 2]], a[:, [0, 2, 3]]]); V = np.concatenate(v); g = np.einsum('ij,ij->i', np.cross(V[tr[:, 1]] - V[tr[:, 0]], V[tr[:, 2]] - V[tr[:, 0]]), V[tr[:, 0]] - c); tr = tr if g.sum() > 0 else tr[:, ::-1]; t.append(tr); prev = cur
+    p['v'], p['n'], p['uv'], p['t'], p['w'] = np.concatenate(v), np.concatenate(nn), np.concatenate(uv), np.concatenate(t), {b: np.concatenate(x) for b, x in w.items()}
 # --- meshes ------------------------------------------------------------------
 soft = [p for p in parts if p['atlas'] == 'soft']; hard = [p for p in parts if p['atlas'] == 'hard']
 M = dict(body=material('body', tex='soft'), hard=material('hard', tex='hard'))
@@ -84,13 +95,21 @@ O = [build('body', soft, M['body']), build('hard', hard, M['hard'])]
 for i, q in enumerate(status): build(f'status_{i}', [q], material(f'status_{i}', (.01, .012, .005), .35, em=(.72, .85, .10)))
 build('lamps', lamps, material('lamp', (.9, .88, .8), .2, em=(1, .93, .80))); build('wrist_screen', screen, material('wrist_screen', (.004, .006, .006), .12, emt=f'{W}/screen.png'))
 hd = [p for p in parts if p['name'] in ('head', 'liner', 'hliner')]
+for p in hd:
+    if p['name'] == 'liner': k = p['st'][:, 0] > p['st'][:, 0].max() - .5; p['v'][k] = p['v'][k].mean(0); p['n'][k] = [0, 0, 1]
+def coarse_head():      # quadric decimation tears this thin-hooded mesh, so march it coarsely and shade it with exact normals
+    v, f = S.mesh('head', .0072)
+    for _ in range(3): g = S.grad('head', v, 4e-4); d = S.value('head', v); v = v - np.clip(d / np.maximum((g * g).sum(1), .3), -.003, .003)[:, None] * g
+    f = f[v[f][:, :, 2].mean(1) > 1.588]; u, i = np.unique(f, return_inverse=True); v = v[u]; f = i.reshape(-1, 3); g = S.grad('head', v, 1.5e-3); g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
+    print('head tris', len(f)); return dict(name='head', v=v, n=g, t=f, uv=np.zeros((len(v), 2)), w={'DEF-head': np.ones(len(v))})
+hd = [p for p in hd if p['name'] != 'head'] + [coarse_head()]
 def head_col(p):
     v = p['v'].astype(float); n = len(v); c = np.tile([.030, .032, .034], (n, 1))
     if p['name'] == 'hliner': c[:] = [.075, .075, .072]
     if p['name'] == 'head':
-        o = np.array([S.head_open(*q) for q in v]); c[:] = [.040, .060, .063]; face = o < -.0012; c[face] = [.235, .125, .078]
-        ax = np.abs(v[:, 0]); eye = (np.hypot(ax - .030, v[:, 2] - 1.731) < .0125) & (v[:, 1] < -.070); c[eye] = [.045, .026, .018]; brow = (np.abs(v[:, 2] - 1.748 + .10 * (ax - .02)) < .0045) & (ax > .009) & (ax < .046) & face; c[brow] = [.030, .019, .013]; lip = (np.abs(v[:, 2] - 1.679) < .0075) & (ax < .021) & face; c[lip] = [.200, .075, .055]
-        ear = (ax > .068) & (np.hypot(v[:, 1] - .008, v[:, 2] - 1.722) < .034); c[ear] = [.42, .39, .33]; seam = (ax < .0118) & (v[:, 2] > 1.77); c[seam] = [.010, .10, .108]; mic = (v[:, 1] < -.105) & (v[:, 0] < -.016); c[mic] = [.02, .02, .022]
+        o = np.array([S.head_open(*q) for q in v]); c[:] = [.040, .060, .063]; k = np.clip((.004 - o) / .009, 0, 1)[:, None]; face = o < -.004; c = c + (np.array([.120, .070, .047]) - c) * k
+        ax = np.abs(v[:, 0]); eye = (np.hypot(ax - .030, v[:, 2] - 1.731) < .0125) & (v[:, 1] < -.070); c[eye] = [.045, .026, .018]; brow = (np.abs(v[:, 2] - 1.748 + .10 * (ax - .02)) < .0045) & (ax > .009) & (ax < .046) & face; c[brow] = [.070, .042, .030]; lip = (np.abs(v[:, 2] - 1.679) < .0075) & (ax < .021) & face; c[lip] = [.115, .055, .042]
+        ear = (ax > .068) & (np.hypot(v[:, 1] - .008, v[:, 2] - 1.722) < .034); c[ear] = [.09, .09, .085]; seam = (ax < .0118) & (v[:, 2] > 1.77); c[seam] = [.010, .10, .108]; mic = (v[:, 1] < -.105) & (v[:, 0] < -.016); pass
     return c
 hm = material('head_inner', (1, 1, 1), .82); hn = hm.node_tree; va = hn.nodes.new('ShaderNodeVertexColor'); va.layer_name = 'Col'; hn.links.new(va.outputs[0], hn.nodes['Principled BSDF'].inputs['Base Color'])
 ho = build('head_inner', hd, hm); C = np.concatenate([head_col(p) for p in hd]); at = ho.data.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); at.data.foreach_set('color', np.concatenate([C, np.ones((len(C), 1))], 1).astype('f4').ravel()); ho.data.color_attributes.active_color = at

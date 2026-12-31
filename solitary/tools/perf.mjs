@@ -105,6 +105,7 @@ const texReport = () => { // name textures through material uniforms and maps
 const srv = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, o.root ?? new URL('..', import.meta.url).pathname, port], { stdio: 'ignore' });
 for (let i = 0; i < 80; i++) { try { await fetch(`http://127.0.0.1:${port}/index.html`); break; } catch { await new Promise(r => setTimeout(r, 200)); } }
 const fmt = (x, n = 0) => x.toLocaleString('en-US', { maximumFractionDigits: n, minimumFractionDigits: n }), pad = (s, n) => String(s).padEnd(n), lp = (s, n) => String(s).padStart(n);
+const { browserSlot } = await import('./slots.mjs'); await browserSlot(); // shared limit on this box
 const rows = []; const free = () => +/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))[1] / 1048576;
 for (let i = 0; i < 60 && free() < 3; i++) { if (!i) console.log('waiting for 3 GB of free memory'); await new Promise(r => setTimeout(r, 3000)); }
 try {

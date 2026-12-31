@@ -60,9 +60,9 @@ export function upgradeSuit(root, { quality = 'high', aniso = 8 } = {}) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         float gold = smoothstep(1.66, 1.80, vH), fr_ = pow(1.-saturate(dot(normal, normalize(vViewPosition))), 3.);
-        material.specularColor = mix(mix(vec3(.13,.105,.075), vec3(.60,.37,.14), gold), vec3(.85,.72,.55), fr_*.6); material.specularF90 = 1.;`)
+        material.specularColor = mix(mix(vec3(.30,.225,.13), vec3(.78,.52,.22), gold), vec3(.85,.72,.55), fr_*.6); material.specularF90 = 1.;`)
       .replace('#include <opaque_fragment>', `
-        float a = mix(mix(.62,.90,gold), .97, fr_);
+        float a = mix(mix(.70,.92,gold), .98, fr_);
         gl_FragColor = vec4(totalSpecular + totalDiffuse*a, a);`)
       .replace('#include <premultiplied_alpha_fragment>', '');
   };

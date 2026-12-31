@@ -606,7 +606,7 @@ export async function createSky(G) {
     setA(26, lerp(1, .62, low), lerp(.97, .60, low), lerp(.9, .60, low), 0);
     // direct sun
     const am = 1 / Math.max(Math.sin(Math.max(el, 0) * DEG) + .15 * Math.pow(Math.max(el, 0) + 3.9, -1.25), .05);
-    const tSun = Math.exp(-(Math.pow(d, 1.6) * 5.2) * Math.min(am, 4) * .55);
+    const tSun = Math.exp(-(Math.pow(d, 1.6) * 9) * Math.min(am, 4) * .55);
     const E = k.sunE * tSun;
     G.sun.color.setRGB(k.sun[0], lerp(k.sun[1], .68, s), lerp(k.sun[2], .40, s));
     light.color.copy(G.sun.color); light.intensity = E < 1e-3 ? 0 : E; light.position.copy(sun).multiplyScalar(500); light.updateMatrixWorld();

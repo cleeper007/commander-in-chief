@@ -31,3 +31,11 @@ Items in `G.interactables` are read live every frame (add, remove or mutate at a
 - `cine(keys|null,{loop,onDone,blendOut,hand})` -> Promise. key: `{t,pos,look,fov,roll,cut,dof,rel}`; pos/look = [x,y,z], Vector3 or Object3D; `rel:'player'` = player space (+Z forward), `'ground'` = y above ground, or an Object3D.
 - `photo(bool)`: drag orbit, WASD/QE slide, wheel dolly, `[ ]` time of day, `- =` lens, `, .` focus, `Z X` roll. `C.ph {fov,aperture,roll,hour,...}` for sliders. Emits `photo` and toggles body.photo.
 - `kick(k)`, `addTrauma(k)` camera shake. `yaw`, `pitch` settable. `debugDrive({forward,right,run,walk,jump,interact,aim,yaw}|null)` scripted input. URL: `fwd=1&run`, `camyaw=deg&campitch=deg`, `anim=clip&t=sec`.
+
+## Round 2 additions
+- Seats: the anchor is the seat cushion point (`seat_driver` in rover.glb). While `drive` plays, the gloves follow the node named `yoke`; keep that name.
+- `mount` is an in-place boarding clip (no net root motion). `climb_ledge` moves the hips by extras.ledge, so do not tween the player at the same time.
+- `P.suit` is the object from suit.js `upgradeSuit`. LOD1 casts all shadows; the visible level swaps at about 12 m, and always on q=low.
+- Clip extras.tilt lets lying poses (death, wake_up) follow the slope of the ground.
+- E also emits `key:interact`.
+- Rebuild clips: `tools/heavy.sh python3 tools/blender/anims.py`.

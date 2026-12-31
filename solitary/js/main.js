@@ -76,10 +76,10 @@ const FILES = [
   ['tex/station_decals.webp', 307], ['tex/station_lm_d.webp', 158], ['tex/station_ext_m.webp', 227], ['tex/station_int_c.webp', 205], 
   ['tex/station_ext_c.webp', 152], ['tex/station_leaf.webp', 34], ['tex/station_solar_c.webp', 43], ['tex/station_detail.webp', 123], 
   ['tex/station_fabric_n.webp', 62], ['tex/station_lm_a.webp', 185], ['tex/station_ext_n.webp', 242], ['tex/station_int_n.webp', 232], 
-  ['tex/station_int_m.webp', 284], ['models/station.glb', 2916], ['models/astronaut.glb', 4228], ['models/anims.glb', 1299], 
+  ['tex/station_int_m.webp', 284], ['models/station_extra.glb', 180], ['models/station.glb', 2916], ['models/astronaut.glb', 4228], ['models/anims.glb', 1299], 
   ['tex/fx_puff_p.webp', 297], ['tex/fx_streamers.webp', 36], ['tex/fx_billow_n.webp', 325], ['tex/fx_puff_n.webp', 293], 
   ['tex/fx_billow_p.webp', 328], ['tex/fx_noise3d.webp', 125], ['tex/kit_decals.webp', 231], ['tex/kit_detail.webp', 631], ['tex/kit_palette.json', 3], 
-  ['models/props_kit.glb', 1623], ['models/rover.glb', 1323], ['models/wayfarer.glb', 554], ['models/_suit_test.glb', 4441], 
+  ['models/props_kit.glb', 1623], ['models/rover.glb', 1323], ['models/wayfarer.glb', 554], 
   ['models/oldrover.glb', 1521], 
 ];
 
@@ -142,10 +142,10 @@ async function warmup() {
   for (const u of Object.values(G.terrain?.uniforms ?? {})) put(u?.value);
   for (const u of Object.values(G.fx?.uniforms ?? {})) put(u?.value);
   let i = 0; for (const t of tex) { await upload(t); part.gpu = .4 * ++i / tex.size; progress(); }
-  await compile(G.scene); part.gpu = .7; progress();
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) await compile(G.scene); part.gpu = .7; progress(); // without it this would freeze the page: the frames below compile what is in view
   for (const [name, o] of live) if (typeof o?.warm === 'function') { try { await within(Promise.resolve(o.warm({ compile, upload })), 45000, name + ' warm-up'); } catch (e) { console.warn('[boot]', e); } await breathe(0); }
   part.gpu = .85; progress(); const hour = G.time.hour;
-  for (let k = 0; k < 4; k++) { step(1 / 60); part.gpu = .85 + .04 * k; progress(); await nextFrame(); } // shadow and lens programs, reflection probes, first buffer uploads
+  for (let k = 0; k < 4; k++) { const c = performance.now(); step(1 / 60); part.gpu = .85 + .04 * k; progress(); await nextFrame(); if (performance.now() - c > 6000) break; } // shadow and lens programs, reflection probes, first buffer uploads
   G.time.hour = hour; rt.dispose(); part.gpu = 1; progress(); G.assets.release();
 }
 

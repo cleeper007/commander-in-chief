@@ -9,7 +9,7 @@ W = sys.argv[1] if len(sys.argv) > 1 else '.'
 FNT = '/usr/share/fonts/opentype/inter/InterDisplay-%s.otf'
 c8 = lambda *a: np.array(a, 'f4') / 255
 BONE, CLOTH, GREY = c8(214, 207, 193), c8(203, 194, 176), c8(150, 143, 130)
-GRAPH, RUB, TEAL, TEALC, LIME, METAL, DUST = c8(50, 52, 55), c8(39, 39, 40), c8(18, 92, 97), c8(24, 88, 92), c8(203, 214, 70), c8(152, 150, 146), c8(160, 104, 66)
+GRAPH, RUB, TEAL, TEALC, LIME, METAL, DUST = c8(50, 52, 55), c8(39, 39, 40), c8(18, 92, 97), c8(24, 88, 92), c8(203, 214, 70), c8(152, 150, 146), c8(143, 101, 73)
 
 @njit(fastmath=True, cache=True)
 def _h(i, j, k):
@@ -129,7 +129,7 @@ class Atlas:
                 x, y = rng.uniform(0, s.R, 2); a = rng.uniform(0, 2 * np.pi); L = rng.gamma(2., 14) * s.R / 2048; b = a + rng.normal(0, .25); p = np.array([[x, y], [x + L * .5 * math.cos(a), y + L * .5 * math.sin(a)], [x + L * math.cos(b), y + L * math.sin(b)]]); cv2.polylines(im, [(p * 16).astype('i4')], False, float(rng.uniform(.15, 1.)), 1, cv2.LINE_AA, 4)
             sc = im[s.yx[:, 0], s.yx[:, 1]] * ss(.42, .62, s.f1); s.H -= .00012 * sc; s.col += (sc * .10 * np.where(s.col.mean(1) > .4, -1, 1.3) * s.wear)[:, None]; s.rgh += .10 * sc
         d = np.clip(s.dust, 0, 1.4); crev = ss(.62, .18, ao)
-        d = d + crev * (.10 + .5 * np.clip(d, 0, 1)); d = d * (.35 + 1.3 * ss(.25, .75, s.f2)) + .06 * ss(.35, .8, s.f1)
+        d = d * (1 - .30 * np.clip(s.cv, 0, 1)) + crev * (.12 + .85 * np.clip(d, 0, 1)); spl = ss(.66, .72, s.f3) * ss(.15, .6, d); d = d + .8 * spl; d = d * (.35 + 1.3 * ss(.25, .75, s.f2)) + .06 * ss(.35, .8, s.f1)
         t = np.clip(d * (.55 + .9 * s.f3), 0, 1.5); t = .80 * (1 - np.exp(-1.15 * t**1.35))
         tone = DUST * (.86 + .30 * s.f2[:, None]) * (1 + (s.grain[:, None] - .5) * .16)
         grime = crev * .32 + .10 * ss(.55, .75, s.f2); s.col *= (1 - grime * .55)[:, None] ** np.array([.8, 1., 1.2], 'f4')
@@ -180,7 +180,7 @@ def soft(parts):
                 # inner-calf abrasion panel
                 ip = np.maximum(np.abs(val - .335) - .078, np.abs(P[:, 1] - .022) - .045 + .15 * np.abs(val - .335)); inn = P[:, 0] * g < .085; A.paint(m, aa(ip, e) * inn, GRAPH * 1.25, .86); A.stitch(m[inn], ip[inn] + .0035, (val + P[:, 1])[inn], GREY)
                 A.stitch(m, np.minimum(al, cir - al) - .002, val)
-                A.dust[m] += 1.00 * ss(.62, .22, val + .10 * (A.f1[m] - .5)) + .20 + .55 * ss(.16, .02, np.hypot(val - .52, P[:, 1] + .09))
+                A.dust[m] += .62 * ss(.60, .20, val + .26 * (A.f1[m] - .5)) + .12 + .55 * ss(.16, .02, np.hypot(val - .52, P[:, 1] + .09))
             if nm == 'trousers':
                 st = np.abs(P[:, 1] + .001) - .012; out = P[:, 0] * g > .12; A.paint(m, aa(st, e) * out, TEALC, .86)
                 for q in (-1, 1): k = out; A.stitch(m[k], P[k, 1] + .001 - q * .0098, P[k, 2], CLOTH)
@@ -214,7 +214,7 @@ def soft(parts):
         for (bx_, by_, bz_) in ((.1435, -.022, .1065), (.1625, .026, .204)): r = np.abs(P - [bx_, by_, bz_]); k = (r[:, 0] < .0125) & (r[:, 1] < .0175) & (r[:, 2] < .017) & (d0 > .0046); A.paint(m, k * 1., METAL * .72, .38, .85)
         A.paint(m, aa(np.abs(z - .245) - .0152, .0012), TEALC, .84); A.stitch(m, np.abs(z - .245) - .0122, an, CLOTH); A.stitch(m, z - .190, an); A.stitch(m, z - .186, an)
         bel = (z > .118) & (z < .184); A.col[m] = np.where((bel & (d0 < .0022) & (s1 > 0) & (s2 > 0))[:, None], GREY * .95, A.col[m]); side = np.abs(y - .020) - .0011
-        A.dust[m] += .26 + .40 * ss(.15, .03, z) - .12 * (z > .232) - .22 * (zl < .024)
+        A.dust[m] += .26 + .40 * ss(.15, .03, z) - .12 * (z > .232) - .30 * (zl < .024) - .12 * (tc < 0)
     m = A.part('waist'); A.col[m] = GREY * .92; p = by['waist']; val = np.interp(A.ST[m, 0], np.arange(len(p['s'])), p['s']); al = A.ST[m, 1] / p['hi'].shape[1] * 1.05
     for h in p['hoops']: A.stitch(m, val - h - .0024, al); A.stitch(m, val - h + .0024, al)
     A.dust[m] += .15

@@ -1,5 +1,6 @@
 // node tools/profile.mjs "?shot=1&hour=9&q=high" [frames]  -> triangles and draw calls per pass and per object, averaged over frames
 import { createRequire } from 'node:module';
+import { browserSlot } from './slots.mjs'; await browserSlot();
 const { chromium } = createRequire('/opt/node-tools/node_modules/')('playwright-core');
 const q = process.argv[2] ?? '?shot=1&hour=9', N = +(process.argv[3] ?? 12);
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });

@@ -88,7 +88,7 @@ def blender_decimate(v, f, tris):
     nv = np.zeros(len(e.vertices) * 3, 'f4'); e.vertices.foreach_get('co', nv); nf = np.zeros(len(e.loop_triangles) * 3, 'i4'); e.loop_triangles.foreach_get('vertices', nf)
     bpy.data.objects.remove(o); return nv.reshape(-1, 3), nf.reshape(-1, 3)
 CULL = {    # faces that can never be seen (sealed inside neighbouring parts)
-    'hut': lambda c, n: ((c[:, 2] > 1.55) & (n[:, 2] > .8) & (np.hypot(c[:, 0], c[:, 1] + .016) < .140)) | ((c[:, 2] < 1.143) & (n[:, 2] < -.7)) | (np.hypot(np.abs(c[:, 0]) - S.SH[0], np.hypot(c[:, 1] - S.SH[1], c[:, 2] - S.SH[2])) < .1168) & (((np.abs(c[:, 0]) - S.SH[0]) * S.SCYE[0] + (c[:, 1] - S.SH[1]) * S.SCYE[1] + (c[:, 2] - S.SH[2]) * S.SCYE[2]) < -.012) & (np.abs(c[:, 0]) < .2),
+    'hut': lambda c, n: ((c[:, 2] > 1.55) & (n[:, 2] > .8) & (np.hypot(c[:, 0], c[:, 1] + .016) < .140)) | ((c[:, 2] < 1.143) & (n[:, 2] < -.7)) | (np.hypot(np.abs(c[:, 0]) - S.SH[0], np.hypot(c[:, 1] - S.SH[1], c[:, 2] - S.SH[2])) < .1172),
     'pack': lambda c, n: (c[:, 1] < .142) & (n[:, 1] < -.7) & (np.abs(c[:, 0]) < .165),
     'boot': lambda c, n: (c[:, 2] > .2605) & (n[:, 2] > .8) & (np.hypot(c[:, 0] - .089, c[:, 1] - .027) < .060),
     'glove': lambda c, n: (c[:, 0] < .7115) & (n[:, 0] < -.7),
@@ -100,7 +100,7 @@ CULL = {    # faces that can never be seen (sealed inside neighbouring parts)
 }
 def add_sdf(name, tris, wfn, atlas, side='', mat=None, h=.0013, dens=1., err=None, smooth_e=1.2e-3, charts=2.5):
     import fast_simplification as fs, xatlas, trimesh
-    key = f'{name}{tris}{h}{charts}{smooth_e}v4'; src = open(S.__file__).read(); pth = None
+    key = f'{name}{tris}{h}{charts}{smooth_e}v4' + ('b' if name == 'hut' else ''); src = open(S.__file__).read(); pth = None
     import hashlib; hh = hashlib.md5((key + src).encode()).hexdigest()[:12]; pth = f'{CACHE}/sdf_{name}_{hh}.pkl'
     if os.path.exists(pth): r = pickle.load(open(pth, 'rb'))
     else:
