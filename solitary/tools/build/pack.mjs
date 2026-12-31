@@ -22,12 +22,13 @@ put('vendor/THREE-LICENSE.txt', fs.readFileSync(path.join(root, 'vendor/THREE-LI
 for (const f of fs.readdirSync(path.join(root, 'css'))) put('css/' + f, fs.readFileSync(path.join(root, 'css', f)));
 // 2. assets referenced by code (by file name), packed when binary
 const code = [...seen].filter(f => f.startsWith('js/')).map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
-const packed = {}, CH = 6 * 1024 * 1024 * 3 / 4, skipped = [];
+const packed = {}, CH = 6 * 1024 * 1024 * 3 / 4, skipped = [], unnamed = [];
 const walk = d => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name]);
 for (const f of walk('assets')) {
   const rel = f.slice(7), base = path.basename(f), stem = base.replace(/\.[^.]+$/, '');
-  const keep = code.includes(base) || code.includes(stem) || code.includes(stem.replace(/[_-]?\d+$/, '')) ;
-  if (!keep || /\.(blend|py|npy|md)$/.test(f)) { skipped.push(f); continue; }
+  // file names can be built at runtime, so ship everything and only warn about files the code never names
+  if (/\.(blend|py|npy|md)$/.test(f)) { skipped.push(f); continue; }
+  if (!code.includes(base) && !code.includes(stem)) unnamed.push(f);
   const b = fs.readFileSync(path.join(root, f));
   if (/\.(glb|bin)$/.test(f)) {
     packed[rel] = [];
@@ -40,5 +41,5 @@ put('index.html', html);
 const files = (function w(d) { return fs.readdirSync(path.join(out, d), { withFileTypes: true }).flatMap(e => e.isDirectory() ? w(path.join(d, e.name)) : [path.join(d, e.name)]); })('.');
 const total = files.reduce((a, f) => a + fs.statSync(path.join(out, f)).size, 0);
 fs.writeFileSync(path.join(root, 'tools/build/files.json'), JSON.stringify(files.map(f => ({ as: f, path: path.join(out, f) })), null, 0));
-console.log(files.length, 'files', (total / 1048576).toFixed(1), 'MiB'); console.log('not referenced, skipped:', skipped.join(' ') || 'none');
+console.log(files.length, 'files', (total / 1048576).toFixed(1), 'MiB'); console.log('skipped:', skipped.join(' ') || 'none', '| shipped but not named literally in code:', unnamed.join(' ') || 'none');
 for (const [f, s] of files.map(f => [f, fs.statSync(path.join(out, f)).size]).sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log((s / 1048576).toFixed(2), f);

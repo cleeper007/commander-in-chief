@@ -103,3 +103,9 @@ FX in brief: G.fx.burst(kind,pos,{dir,vel,scale,count}); G.fx.emitter(kind,{pos,
 
 ## Addendum: the CPU is crowded
 Full-game software-GL shots now take 100 s+. Unless you need detail, use `--w 640 --h 360`, `q=low`, `warm=3` and `only=` with the modules you need; run at most ONE browser at a time per agent; put browser runs through tools/heavy.sh as well when load average > 8. Final beauty checks can stay large.
+
+## Addendum: ROUND 2 (rough draft 1 is live)
+- tools/shoot.mjs now starts the dev server itself when needed (it stops after 15 idle minutes). Never kill it, others share it. tools/play.mjs boots the real menu flow.
+- Critics are reviewing: they write docs/REVIEW-visual.md, REVIEW-play.md, REVIEW-perf.md with items tagged by owner. Check them when you finish your current item; fix yours in priority order; mark each DONE with a one-line note. Performance items come first.
+- Whole-game budget at 'high': under 1.5 M triangles and 350 draw calls INCLUDING shadow passes (currently about 3.6 M / 470), 'low' under 500 k / 200.
+- Usage can run out at any time: keep the game bootable after every edit, and work in small finished steps.

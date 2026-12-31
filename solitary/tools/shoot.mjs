@@ -6,6 +6,11 @@ const a = process.argv.slice(2), o = {}; const pos = [];
 for (let i = 0; i < a.length; i++) a[i].startsWith('--') ? (o[a[i].slice(2)] = a[++i]) : pos.push(a[i]);
 let [q = '?shot=1', out = 'shot.png'] = pos;
 const url = /^https?:/.test(q) ? q : q.endsWith('.html') || q.includes('.html?') ? `http://127.0.0.1:8123/${q.replace(/^\//, '')}` : `http://127.0.0.1:8123/index.html${q.startsWith('?') ? q : '?' + q}`;
+// start our own static server if none is running
+import { spawn } from 'node:child_process'; import http from 'node:http';
+const ping = () => new Promise(r => http.get('http://127.0.0.1:8123/index.html', x => { x.resume(); r(true); }).on('error', () => r(false)));
+let srv = null;
+if (!(await ping())) { srv = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname], { stdio: 'ignore', detached: true }); srv.unref(); for (let i = 0; i < 40 && !(await ping()); i++) await new Promise(r => setTimeout(r, 100)); }
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
 let code = 0;
 try {
