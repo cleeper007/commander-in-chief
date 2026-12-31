@@ -9,7 +9,7 @@ export const LOG = {
   water: ['Sol 213, clay', 'Clay remembers water. It holds it between its layers, and if you heat it past 300 degrees it lets go. About a tenth of each bag, by weight. Jezero was a lake once, so the ground here is mostly regret and minerals.'],
   greenhouse: ['Sol 213, mustard', 'The seedlings on the germination rack lived. The soil is mine: crushed basalt, compost, and one long rinse, because the dirt here is up to one percent perchlorate and that is not a vitamin. It washes out. Six trays of mustard greens. It is a very aggressive salad and I love it.'],
   pods: ['Airmail', 'Three cargo pods came down ahead of the last crew and nobody ever had time to fetch them. The pods have parachutes, radar and crushable feet. The address label is written in marker pen.'],
-  amp: ['Donor', 'The old rover drove for eleven years on a warranty of two. Its radio still has a good power amplifier. I explained what I needed it for. I realise it is a rover.'],
+  amp: ['Sounder', 'The first crew left a ground sounder on the rim of Little Bowl. It sends a radio pulse and a hammer blow into the sand together and times what comes back. The radio returns in under a microsecond. The blow takes about a second. I fired it once before I took it apart. It worked perfectly, which made it worse. The relay gets the power amplifier. The cable stays where they laid it.'],
   relay: ['Relay', 'Mast, dish, board, amplifier. Wayfarer is coming in low over the north west, which is precisely where the delta cliffs are. Radio does not go through seventy metres of rock. So the relay has to go on top of them. So do I.'],
   storm0: ['Barometer', 'Pressure has dropped all afternoon and the west has gone the colour of a paper bag. Dust storm. The wind is not the problem: air this thin at a hundred kilometres an hour pushes about as hard as a light breeze at home. The problem is that it eats the sun.'],
   storm1: ['Storm, first night', 'Noon looked like the inside of a teapot. The panels made less than I use to complain about it. I have turned off everything that does not keep me alive, and then one thing that does, for a while, to see how it felt.'],
@@ -52,8 +52,10 @@ export const SAY = {
   pod2: 'Lamps, cells, two air bottles. That is all three.',
   amp: 'Got it. Thank you. Truly. Rest now.',
   relay: 'Sixteen kilos. It looks like a crab that went to university.',
-  ampq: 'There is a clock still running in there, on its last three cells. I could use three cells.',
-  ampcell: 'And that is the clock stopped. I said sorry. It did not help either of us.',
+  ampq: 'There are three cells left in the battery box. I could use three cells.',
+  ampcell: 'All three still hold a charge. Somebody parked this thing properly.',
+  ping: 'One last shot, then. Feet still. Ready.',
+  pinged: 'There. Straight up through the boots. The bottom of the bowl, saying hello.',
   shedq: 'One kilowatt. That is the cabin heater or the greenhouse lamps. Not both.',
   wilt: 'The mustard is going grey at the edges. It needs lamps.',
   devil1: 'Dust devil, straight through the solar field. Knocked two over, cleaned the rest. I have had worse staff.',
@@ -94,6 +96,7 @@ export const PLACES = [
   { id: 'view_3', name: 'Top of the delta', at: 'relaySite', text: 'Jezero is forty five kilometres across. Channels run in from the north and west and one runs out to the east, which means the lake filled, overtopped the rim and drained. The name means "lake" in several Slavic languages. They named it before they were sure.' },
   { id: 'view_5', name: 'The long spur', at: 'spurView', text: 'The delta frays into fingers out here. Old river beds were harder than the mud between them, so when the wind came for the mud the rivers were left standing up. The low ground became the high ground. It just took a while.' },
   { id: 'view_4', name: 'The ripples', at: 'ripples', text: 'Not dunes, quite. These are capped with grains too coarse for today\'s wind to shift often, so they sit still for thousands of years. Mine are the only fresh marks on them. Sorry.' },
+  { id: 'oldrover', look: true, name: 'The old rover', at: 'oldRover', text: 'It worked out here before anyone could, and it stopped facing the delta. The dust on its deck is deeper than my thumb. I wiped one camera lens clean, felt silly, and then did the other one so it would not feel left out.' },
 ];
 
 export const FINDS = [
@@ -102,7 +105,7 @@ export const FINDS = [
   { id: 'log_0', kind: 'note', name: 'Note in the oven housing', at: [25.6, 22.4], text: '"If you are reading this the oven has jammed. Kick the left side. Not hard. It knows. O. Lindqvist, first crew."' },
   { id: 'log_1', kind: 'note', name: 'Note under a rock', at: [-96, 84], text: '"Rock no. 1 of the Cairn. House rule: every crew adds one before they leave. Do not take one away, whatever the geologist says. P. Anand, first crew."' },
   { id: 'log_2', kind: 'note', name: 'Weathered data card', at: 'oldRover+6', text: '"Last command sent to the rover: a drive of zero metres. It reported success. We all clapped. Then we went and had lunch and nobody said very much. O.L."' },
-  { id: 'log_3', kind: 'note', name: 'Card taped to a survey stake', at: 'littleBowlRim+9', text: '"Echo test at Little Bowl. Shouted into the suit mic for a full minute. Sound does 240 metres a second here and the high notes get there slightly before the low ones. No echo. Carbon dioxide swallows it. P.A."' },
+  { id: 'log_3', kind: 'note', name: 'Card taped to a survey stake', at: 'littleBowlRim+9', text: '"Echo test at Little Bowl. Shouted into the suit mic for a full minute. Sound does 240 metres a second here and the high notes get there slightly before the low ones. No echo. Carbon dioxide swallows it. We are leaving the ground sounder set up on the rim. It has better lungs than I do. P.A."' },
 ];
 
 export const CORES = [
@@ -221,7 +224,7 @@ export const COLOUR = { // extra ending lines, picked from what the player did
   orange: 'Soto puts an orange in her glove. It is the brightest thing in the crater.',
   bread: 'The bread is flat and slightly square. Nobody says a word until she has finished it.',
   core: 'Dr Haddad is handed a rock and goes completely silent.',
-  clock: 'Out past the last pod, an old rover is still keeping the time.',
+  sounder: 'Someone asks what the cable on the rim of Little Bowl is for. She tells them to stand still and put a hand on the ground.',
 };
 export const POOL = [ // morning lines for sols without their own entry
   'Slept. Checked the pressure before I opened my eyes, which is a sound you can learn.',

@@ -36,12 +36,13 @@ export async function createMissions(G) {
   };
   while (site.pods.length < 3) site.pods.push(pt(FALL_SITES.pods[site.pods.length]));
   const PANTRY = { x: -318, z: 292 };
+  const SOUNDER = { x: 579, z: 444 }; // flat spot on the rim of Little Bowl, 8 m from the overlook
   const EXTRA = { overhang: [-268, -78], littleBowlRim: [582, 436], anvilBase: [-986, 1392], spurView: [550, -930] };
   const at = v => { if (typeof v !== 'string') return pt(v); const [n, d] = v.split('+'), p = site[n] ?? pt(raw[n]) ?? pt(EXTRA[n]); return { x: p.x + (d ? d * .8 : 0), z: p.z + (d ? d * .6 : 0) }; };
 
   // ------------------------------------------------------------------ state
   const blank = () => ({ running: false, idx: 0, step: 0, flags: {}, done: [], log: [], found: [], said: {}, stationOnline: false, endless: false, route: 0, debris: [1, 1, 1, 1, 1], beacons: [0, 0, 0, 0, 0, 0], pods: [0, 0, 0], landing: null, ended: null, missed: false, lastSol: 212, calls: 0, callSol: 0, cores: [] });
-  const M = { state: blank(), site, RADIO, DEATH, ENDINGS, PLACES, FINDS, CORES, PANTRY, LOG };
+  const M = { state: blank(), site, RADIO, DEATH, ENDINGS, PLACES, FINDS, CORES, PANTRY, SOUNDER, LOG };
   const S = () => M.state, F = () => M.state.flags;
   const say = (k, delay = 0) => { if (!SAY[k] || S().said[k]) return; S().said[k] = 1; emit('caption', { text: SAY[k], key: k, delay }); };
   const log = k => { if (!LOG[k] || S().log.some(l => l.k === k)) return; S().log.push({ k, sol: G.time.sol, hour: G.time.hour }); emit('log', { key: k, title: LOG[k][0], text: LOG[k][1] }); };
@@ -95,9 +96,10 @@ export async function createMissions(G) {
       { id: 'pods', text: 'Open the three cargo pods', at: () => nearestOf(all(3, i => !S().pods[i]).map(i => 'pod_' + i)), n: () => [count(S().pods, p => p), 3], done: () => S().pods.every(p => p) },
     ], end: () => log('pods'), settle: () => { F().drove = 1; for (let i = 0; i < 3; i++) if (!S().pods[i]) openPod(i, true); } },
 
-    { id: 'donor', title: 'Donor', sol: 215, steps: [
-      { id: 'amp', text: 'Take the amplifier from the old rover', at: () => 'oldrover', done: () => inv().total('amp') > 0 || !!inv().made.relay },
-    ], end: () => { say('amp'); say('ampq', 3); log('amp'); }, settle: () => { if (!inv().total('amp') && !inv().made.relay) inv().store.amp = 1; } },
+    { id: 'donor', title: 'Echo sounder', sol: 215, steps: [
+      { id: 'ping', text: 'Find the ground sounder at Little Bowl and fire it once', at: () => 'sounder', done: () => !!F().pinged || inv().total('amp') > 0 || !!inv().made.relay },
+      { id: 'amp', text: 'Take the power amplifier out of the sounder', at: () => 'sounder', done: () => inv().total('amp') > 0 || !!inv().made.relay },
+    ], end: () => { say('ampq', 1.5); log('amp'); }, settle: () => { F().pinged = 1; F().ampTaken = 1; if (!inv().total('amp') && !inv().made.relay) inv().store.amp = 1; } },
 
     { id: 'relay', title: 'A crab that went to university', sol: 216, steps: [
       { id: 'mast', text: 'Build the relay mast at the workbench', at: () => inv().reach('alloy') < 3 ? 'mast' : 'workbench', n: () => [Math.min(3, inv().reach('alloy')), 3], unit: 'offcuts', done: () => inv().total('mast') > 0 || !!inv().made.relay },
@@ -176,7 +178,8 @@ export async function createMissions(G) {
     if (ripe) add(`Cut ${ripe} tray${ripe > 1 ? 's' : ''} of mustard`, null, 'One meal a tray. It grows back.');
     if (s.oven.left <= 0 && s.water < 22 && F().cooked) add('Dig and cook more clay', 'clay_0', 'Two litres a bag, six bags to a load.');
     if (step()?.id !== 'pods') for (let i = 0; i < 3; i++) if (!S().pods[i]) add(['Open the nearest cargo pod', 'Open the cargo pod in the south', 'Open the cargo pod in the far east'][i], 'pod_' + i);
-    if (!F().ampTaken && !inv().total('amp') && !inv().made.relay) add('Visit the old rover', 'oldrover', 'Its radio amplifier still works.');
+    if (cur()?.id !== 'donor' && !F().ampTaken && !inv().total('amp') && !inv().made.relay) add('Find the sounder at Little Bowl', 'sounder', 'The first crew left it there. It has a power amplifier in it.');
+    if (S().idx > 6 && !S().found.includes('oldrover')) add('See the old rover', 'oldrover', 'No reason. It is just a long time since it had a visitor.');
     if (F().pantry === 1) add('Dig up the winter pantry', 'pantry', 'Eight meals, if the note is right.');
     if (F().pantry && S().cores.length < 3) add(`Rock cores for Dr Haddad, ${S().cores.length} of 3`, null, 'Lake floor, cliff foot, river gravel.');
     if (!inv().tools.drill && !inv().blocked(inv().RECIPES.find(q => q.id === 'drill'))) add('Build the core drill', 'workbench', 'Two bags of clay for each dig.');
@@ -233,9 +236,12 @@ export async function createMissions(G) {
       use(it) { const o = st().oven, n = Math.min(6, clayAtHand()); if (o.left > 0) { if (!st().on.oven) { st().on.oven = true; sfx('power_up', { pos: it.pos }); } else toast('Leave it be. Water goes straight to the station tank.'); return; } if (!n) return toast('Hydrated clay, twenty kilos to the bag. The map marks the beds.'); takeClay(n); o.bags = n; o.left = 3; st().on.oven = true; sfx('drop', { pos: it.pos }); sfx('power_up', { pos: it.pos, delay: .6 }); say('oven', .8); F().cooked = 1; sv().stats.clay += n * 20; sv().applyWorld(); } },
     mast: { label: () => 'Cut salvage from the mast', hold: 3.4, anim: 'weld', use(it) { const v = inv(); if (v.mass() + 3 > v.capacity) return toast('Pack is full. Stow it indoors first.'); v.add('alloy', 1); v.add('polymer', 1); sfx('mast_clank', { pos: it.pos }); fx('sparks', it.pos); } },
     link: { label: () => isStep('storm', 'link') ? 'Run the cable to the station' : null, hold: 3.4, anim: 'interact', radius: 3.4, use(it) { const r = G.rover, pct = r?.battery ?? 60; const give = Math.max(9, pct / 100 * 20); st().battery = Math.min(st().batteryCap, st().battery + give); if (r) r.battery = Math.max(12, pct - 55); st().linked = true; st().blackout = false; sfx('breaker', { pos: it.pos }); toast(`The Mule gave ${give.toFixed(0)} kilowatt hours.`); sv().applyWorld(); } },
-    oldrover_cell: { at: { x: site.oldRover.x + 1.2, z: site.oldRover.z + 1.2 }, label: () => (F().ampTaken || inv().made.relay) && !F().clockStopped && S().idx > 4 ? 'Take its last three cells' : null, hold: 3.2, anim: 'interact', radius: 2.6, use(it) { F().clockStopped = 1; inv().add('cell', 3, { force: true }); sfx('power_down', { pos: it.pos }); say('ampcell', .5); } },
+    sounder_cell: { at: { x: SOUNDER.x - 1.5, z: SOUNDER.z + .9 }, label: () => (F().ampTaken || inv().made.relay) && !F().cellsTaken && S().idx > 4 ? 'Take the last three cells' : null, hold: 3.2, anim: 'interact', radius: 2.6, use(it) { F().cellsTaken = 1; inv().add('cell', 3, { force: true }); sfx('power_down', { pos: it.pos }); say('ampcell', .5); } },
+    sounder: { at: SOUNDER, label: () => F().ampTaken || inv().made.relay || inv().total('amp') ? null : F().pinged ? 'Take the power amplifier' : reachedMission('donor') ? 'Fire the sounder' : null, hold: () => F().pinged ? 4.2 : 1.2, anim: () => F().pinged ? 'weld' : 'interact', radius: 3, use(it) {
+      if (!F().pinged) { F().pinged = 1; ping(it.pos); return; }
+      F().ampTaken = 1; inv().add('amp', 1, { force: true }); fx('sparks', it.pos); sfx('pickup'); } },
     pantry: { at: PANTRY, label: () => F().pantry === 1 ? 'Dig up the pantry' : null, hold: 3.6, anim: 'pickup_ground', radius: 3, use(it) { F().pantry = 2; inv().store.ration = (inv().store.ration || 0) + 8; inv().add('cell', 1, { force: true }); fx('dust', it.pos); sfx('drop', { pos: it.pos }); say('pantry', .4); log('pantry'); emit('haul', { title: 'Winter pantry', items: { ration: 8, cell: 1 } }); } },
-    oldrover: { label: () => !F().ampTaken && !inv().made.relay && !inv().total('amp') ? 'Take the power amplifier' : null, hold: 4.2, anim: 'weld', radius: 3, use(it) { F().ampTaken = 1; inv().add('amp', 1, { force: true }); fx('sparks', it.pos); sfx('pickup'); } },
+    oldrover: { label: () => S().found.includes('oldrover') ? null : 'Look at the old rover', hold: .6, anim: 'look_up', radius: 3.4, use: () => find(PLACES.find(p => p.look)) },
     relay_site: { label: () => inv().count('relay') && !F().relayUp ? 'Set up the relay' : null, hold: 4, anim: 'kneel_work', radius: 3.4, use(it) { inv().remove('relay'); F().relayUp = 1; sfx('mast_clank', { pos: it.pos }); fx('dust', it.pos); } },
     dish: { label: () => F().relayUp ? (F().aligned && !F().contact ? 'Answer Wayfarer' : F().contact ? null : 'Aim the dish') : null, radius: 3.2, use: () => emit('ui', F().aligned ? { open: 'radio', script: 'contact' } : { open: 'dish' }) },
   };
@@ -258,6 +264,9 @@ export async function createMissions(G) {
   for (let i = 0; i < 6; i++) ACT['beacon_' + i] = { at: beaconPos(i), label: () => isStep('landing', 'place') && !S().beacons[i] ? (inv().total('beacon') ? 'Set a beacon' : 'No beacon in the pack') : null, hold: 1.8, anim: 'hammer', radius: 2.4, use(it) { const v = inv(); if (!v.total('beacon')) return; for (const b of [v.pack, v.bed, v.store]) if (b.beacon) { if (!--b.beacon) delete b.beacon; break; } S().beacons[i] = 1; sfx('hammer', { pos: it.pos }); sfx('power_up', { pos: it.pos, delay: .3 }); fx('dust', it.pos); } };
   CORES.forEach(c => { ACT[c.id] = { at: at(c.at), label: () => F().pantry && !S().cores.includes(c.id) ? 'Drill a core' : null, hold: 3.2, anim: 'drill', radius: 2.8, use(it) { S().cores.push(c.id); inv().add('core', 1, { force: true, quiet: true }); fx('drill', it.pos); emit('found', c); if (S().cores.length === 1) log('cores'); } }; });
   FINDS.forEach(f => { ACT[f.id] = { at: at(f.at), label: () => S().found.includes(f.id) ? null : f.kind === 'tube' ? 'Pick up the tube' : 'Read the note', hold: .4, anim: 'pickup_ground', radius: 2.4, use: () => find(f) }; });
+
+  // hammer plate and radio pulse together; the ground answers about a second later, and only her boots hear it
+  function ping(pos) { const thump = (k, d) => { sfx('land_hard', { vol: k, delay: d }); setTimeout(() => { if (!G.paused) { G.controller?.addTrauma?.(.45 * k); fx('sift', pos); } }, d * 1000); }; say('ping'); thump(1, 0); thump(.35, 1.1); say('pinged', 1.6); }
 
   function find(f) { if (S().found.includes(f.id)) return; S().found.push(f.id); sfx('log'); emit('found', f); }
 
@@ -307,7 +316,7 @@ export async function createMissions(G) {
     const kind = F().burn === 'no' ? 'alone' : 'landed';
     S().ended = kind; log('end'); const E = ENDINGS[kind], extra = [];
     if (kind === 'landed') { const n = M.readyN(); extra.push(COLOUR.ready[n >= 4 ? 2 : n >= 2 ? 1 : 0]); if (COLOUR[F().wish]) extra.push(COLOUR[F().wish]); if (S().cores.length) extra.push(COLOUR.core); }
-    if (F().ampTaken && !F().clockStopped) extra.push(COLOUR.clock);
+    if (F().pinged) extra.push(COLOUR.sounder);
     emit('ending', { kind, title: E.title, lines: [...E.lines, ...extra], stats: M.stats() });
   }
   M.continueEndless = () => { S().endless = true; S().ended = S().ended ?? 'landed'; sv().setStorm(.08, 4); G.audio?.music?.('calm'); sv().save(); };
@@ -357,7 +366,7 @@ export async function createMissions(G) {
     // ambient remarks
     const h = G.time.hour, out = !sv().indoors, dust = G.env?.dust ?? 0;
     if (S().idx > 0 && out && dust < .4) { if (h > 17.35 && h < 18.3) say('sunset'); if (h > 19.5) { say('night'); say('lamp', 6); } if (G.fx?.devils?.some?.(d => Math.hypot((d.pos?.x ?? 1e9) - p.x, (d.pos?.z ?? 0) - p.z) < 160)) say('devil'); }
-    for (const v of PLACES) if (!S().found.includes(v.id)) { const q = at(v.at); if (q && dist(q) < (v.id === 'view_3' ? 24 : 32) && !sv().seated) find(v); }
+    for (const v of PLACES) if (!v.look && !S().found.includes(v.id)) { const q = at(v.at); if (q && dist(q) < (v.id === 'view_3' ? 24 : 32) && !sv().seated) find(v); }
     // the deadline
     if (!F().contact && sv().difficulty !== 'story') {
       const left = (224 - G.time.sol) * 24 + 12 - h;

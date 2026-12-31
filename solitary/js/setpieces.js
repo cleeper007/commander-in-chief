@@ -33,7 +33,7 @@ export async function createSetpieces(G, U) {
   const build = (name, ...a) => spawn(name) ?? standin(name, ...a); const standin = (name, ...a) => { const o = make[name](...a); o.userData.standin = true; return o; };
 
   // ------------------------------------------------------------------ things on the ground
-  const items = {}; let built = false, relay = null, pack = null, packOff = null, cable = null, ship = null, bags = [], lights = [];
+  const items = {}; let built = false, relay = null, pack = null, packOff = null, cable = null, ship = null, bags = [], lights = [], cells = [];
   function buildAll() {
     if (built || !M()) return; built = true; const site = M().site;
     for (const f of M().FINDS) { const it = G.interactables.find(k => k.id === f.id); if (!it) continue; const o = f.kind === 'tube' ? make.tube() : make.note(); put(o, it.pos.x, it.pos.z, { y: .005, yaw: rnd() * 6 }); group.add(o); items[f.id] = o; }
@@ -43,6 +43,14 @@ export async function createSetpieces(G, U) {
     for (let i = 0; i < 6; i++) { const it = G.interactables.find(k => k.id === 'beacon_' + i); if (!it) continue; const o = build('pad_beacon'); o.traverse(m => { if (m.isMesh && m.material.emissive && /beacon|lamp/.test(m.material.name + m.name + (m.parent?.name ?? ''))) { m.material = m.material.clone(); (o.lit ??= []).push(m.material); } }); if (!o.lit && o.nodes?.beacon_light?.material) o.lit = [o.nodes.beacon_light.material]; put(o, it.pos.x, it.pos.z, { tilt: false }); group.add(o); items['beacon_' + i] = o; }
     if (M().PANTRY) { const o = spawn('crate'); if (o) { put(o, M().PANTRY.x, M().PANTRY.z, { y: -.22, yaw: .7 }); group.add(o); items.pantry = o; } }
     for (const c of M().CORES ?? []) { const p = M().posOf(c.id); if (!p) continue; const o = make.stake(); put(o, p.x + .5, p.z + .3, { tilt: false, yaw: rnd() * 6 }); group.add(o); items[c.id] = o; }
+    if (M().SOUNDER) { // the first crew's ground sounder: transmitter on a tripod, hammer plate, battery box, reel, and a cable down into the bowl
+      const s = M().SOUNDER, g = new THREE.Group(), dir = v(.958, 0, .285), at = (dx, dz) => v(s.x + dx, gy(s.x + dx, s.z + dz), s.z + dz), c = at(0, 0), hub = c.clone().add(v(0, .82, 0));
+      for (let i = 0; i < 3; i++) { const a = i * 2.094 + .4, f = at(Math.cos(a) * .52, Math.sin(a) * .52), m = mesh(cyl(.018, .024, hub.distanceTo(f)), mat.alu, 0, 0, 0, g); m.position.copy(hub).lerp(f, .5); m.quaternion.setFromUnitVectors(v(0, 1, 0), hub.clone().sub(f).normalize()); }
+      const body = new THREE.Group(); body.position.copy(hub); body.rotation.y = .5; g.add(body); mesh(box(.46, .3, .34), mat.bone, 0, .16, 0, body); mesh(box(.48, .035, .36), mat.dust, 0, .325, 0, body); for (let i = 0; i < 5; i++) mesh(box(.03, .2, .05), mat.dark, -.16 + i * .08, .16, -.19, body); const amp = spawn('circuit'); if (amp) { amp.position.set(0, .06, .19); body.add(amp); } mesh(cyl(.02, .02, .1), mat.teal, .26, .1, 0, body).rotation.z = Math.PI / 2;
+      const pl = at(.95, -.5); mesh(cyl(.24, .26, .05, 32), mat.ti, pl.x, pl.y + .03, pl.z, g); mesh(cyl(.07, .07, .42), mat.dark, pl.x, pl.y + .26, pl.z, g);
+      const add = (n, dx, dz, y, yaw) => { const o = spawn(n); if (o) { put(o, s.x + dx, s.z + dz, { y, yaw }); g.add(o); } return o; }; const bx = add('crate', -1.5, .9, -.03, .8), lid = node(bx, 'crate_lid'); if (lid) lid.rotation.x = -1.9; cells = []; for (let i = 0; i < 3; i++) { const o = add('battery_cell', -.95 + i * .2, 1.25 + (i % 2) * .16, 0, i * 2); if (o) cells.push(o); } add('cable_spool', 1.1, .8, 0, .3);
+      const run = [hub.clone().add(v(.12, .02, .05)), at(.35, .3).add(v(0, .03, 0))]; for (let k = 1; k < 13; k++) { const d = k * 3.4 + 1, w = Math.sin(k * 1.7) * .7; run.push(at(dir.x * d - dir.z * w, dir.z * d + dir.x * w).add(v(0, .025, 0))); } mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(run), 120, .013, 5), mat.dark, 0, 0, 0, g);
+      group.add(g); G.colliders?.push({ type: 'cyl', x: s.x, z: s.z, r: .55, y0: c.y - 1, y1: c.y + 1.4 }); }
     relay = build('relay_deployed'); put(relay, site.relaySite.x, site.relaySite.z, { tilt: false, yaw: 0 }); group.add(relay);
   }
   let relayYaw = 0;
@@ -52,6 +60,7 @@ export async function createSetpieces(G, U) {
     for (let i = 0; i < 5; i++) if (items['debris_' + i]) items['debris_' + i].visible = !!st.debris[i] && (st.running || G.shot);
     for (let i = 0; i < 6; i++) if (items['beacon_' + i]) items['beacon_' + i].visible = !!st.beacons[i];
     if (items.pantry) items.pantry.visible = !!f.pantry; for (const c of M().CORES ?? []) if (items[c.id]) items[c.id].visible = !!f.pantry;
+    for (const o of cells) o.visible = !f.cellsTaken;
     relay.visible = !!f.relayUp; const carry = !!G.inventory?.count?.('relay') && !S()?.seated;
     if (carry && !packOff) { pack ??= build('relay_packed'); try { packOff = G.player?.attach?.(pack, 'back', pack.userData.standin ? { pos: [0, 0, -.13] } : undefined) ?? null; } catch (e) { console.warn(e); } } else if (!carry && packOff) { try { packOff(); } catch { /* gone */ } pack?.removeFromParent(); packOff = null; }
     const n = Math.min(4, Math.ceil((G.inventory?.bed?.clay || 0) / 2)); while (bags.length < n) { const b = build('clay_bag'); if ((G.rover?.addCargo?.(b) ?? -1) < 0) break; bags.push(b); } while (bags.length > n) { const b = bags.pop(), i = G.rover?.cargo?.indexOf?.(b) ?? -1; if (i >= 0) G.rover.removeCargo(i); else b.removeFromParent(); }
@@ -120,7 +129,7 @@ export async function createSetpieces(G, U) {
   // doors that swing, and the tool in her hand while she works
   const ease = (o, ax, to, dt, k = 1.6) => { if (o) o.rotation[ax] += clamp1(to - o.rotation[ax], k * dt); }, clamp1 = (d, m) => Math.max(-m, Math.min(m, d));
   const doors = dt => { const st = M().state, pl = G.props?.placed; if (pl) for (let i = 0; i < 3; i++) ease(node(pl['pod_' + i], 'pod_door'), 'y', st.pods[i] ? 2 : 0, dt); if (items.pantry) ease(node(items.pantry, 'crate_lid'), 'x', st.flags.pantry === 2 ? -1.9 : 0, dt); if (ship?.visible) ease(G.props?.wayfarerNodes?.hatch ?? node(ship, 'hatch'), 'y', st.flags.landed && st.landing == null | st.landing > 5 ? -1.8 : 0, dt, .5); };
-  const TOOL = [[/^clay_/, () => G.inventory?.tools?.drill ? 'drill' : 'scoop'], [/^core_/, () => 'drill'], [/^beacon_/, () => 'hammer'], [/^mast$|^oldrover$/, () => 'welder'], [/^breach_/, () => 'patch_roll']], cache = {}; let held = null, heldOff = null, rest = 0;
+  const TOOL = [[/^clay_/, () => G.inventory?.tools?.drill ? 'drill' : 'scoop'], [/^core_/, () => 'drill'], [/^beacon_/, () => 'hammer'], [/^mast$/, () => 'welder'], [/^sounder$/, () => M().state.flags.pinged ? 'welder' : null], [/^breach_/, () => 'patch_roll']], cache = {}; let held = null, heldOff = null, rest = 0;
   const hands = dt => { const p = G.controller?.prompt, want = p && p.progress > 0 && p.hold > .3 ? TOOL.find(k => k[0].test(p.id))?.[1]() ?? null : null; if (want) rest = .25; else if ((rest -= dt) > 0) return; if (want === held) return; if (heldOff) { try { heldOff(); } catch { /* gone */ } cache[held]?.removeFromParent(); heldOff = null; } held = want; if (want) { const o = cache[want] ??= spawn(want); if (o) heldOff = G.player?.attach?.(o, 'handR') ?? null; } };
   const gloveJet = () => { // the leak you can see: ice crystals spraying from the left glove until it is sealed
     const on = !G.shot && S()?.s.integrity < 60 && M()?.state?.running && M().state.idx === 0 && !S().dead; if (!on) { if (jet) { jet.stop?.(); jet = null; } return; }

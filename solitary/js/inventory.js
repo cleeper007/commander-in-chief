@@ -17,7 +17,7 @@ export const ITEMS = {
   clay:    { name: 'Bag of clay', mass: 20, kind: 'bulk', note: 'Hydrated clay, about a tenth water by weight. Two litres a bag, once cooked.' },
   // story parts
   board:   { name: 'Transmitter board', mass: 1, kind: 'story', note: 'X band. Flown in as a spare, which makes it the best packed object on Mars.' },
-  amp:     { name: 'Power amplifier', mass: 3, kind: 'story', note: 'Pulled from the old rover. Older than my driving licence.' },
+  amp:     { name: 'Power amplifier', mass: 3, kind: 'story', note: 'Out of the ground sounder on the rim. Built for talking to sand.' },
   dish:    { name: 'Folding dish', mass: 6, kind: 'story', note: 'Sixty centimetres across once it stops sulking.' },
   mast:    { name: 'Relay mast', mass: 6, kind: 'story', note: 'Three legs, one joint, no wobble worth mentioning.' },
   relay:   { name: 'Relay', mass: 16, kind: 'story', note: 'Mast, dish, radio. Sixteen kilos of saying hello.' },

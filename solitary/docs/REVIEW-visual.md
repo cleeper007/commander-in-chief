@@ -13,7 +13,7 @@ The unshot views are listed at the bottom, ready to run.
 Severity: 1 breaks the illusion, 2 clearly game-like, 3 polish.
 
 ## Top 10, in order
-1. **[STATION] S1. Lit greenhouse at night is a flat white light box.** [C] `?shot=1&hour=19&x=6&z=26&yaw=195&camyaw=195`; [O] station/shots/n1, n2.
+1. **[STATION] S1. Lit greenhouse at night is a flat white light box.** DONE (dimmed, violet, planter silhouettes; checked 20:30). [C] `?shot=1&hour=19&x=6&z=26&yaw=195&camyaw=195`; [O] station/shots/n1, n2.
    The whole membrane clips to white: no lamps, no plants, no falloff, and it is the brightest thing in the scene, so it pulls the eye and the exposure.
    Fix: `membFrag` in js/world.js: `lamp` is nearly uniform (`0.05 + 0.24*bars + 0.05*low`). Cut the lit total about 4x, widen the contrast between lamp bars and the rest, tint it pink-violet
    to match the ground spill, and multiply by a soft blotchy planter silhouette in the lower third so it reads as a crop behind film. Nothing except the bars should exceed display white.
@@ -62,7 +62,7 @@ Severity: 1 breaks the illusion, 2 clearly game-like, 3 polish.
 
 ## Likeness check (known films, games, agencies)
 - No agency, film or game logos were seen in the frames reviewed, and a text search of js, css and index.html found no such names. The stacked-stone emblem is original.
-- **[GAME] / lead: S2 story risk.** The mission "Take the amplifier from the old rover" (js/missions.js) salvages a long-dead real-style rover's radio to restore contact. That is close to the best-known beat of the famous stranded-on-Mars novel and film, and the contract rules it out ("no Pathfinder retrieval").
+- **DONE (GAME): the amplifier now comes from the first crew's own ground sounder at Little Bowl; the old rover is look-only and gives nothing.** **[GAME] / lead: S2 story risk.** The mission "Take the amplifier from the old rover" (js/missions.js) salvages a long-dead real-style rover's radio to restore contact. That is close to the best-known beat of the famous stranded-on-Mars novel and film, and the contract rules it out ("no Pathfinder retrieval").
   The "eleven years on a warranty of two" line in js/story.js also echoes a real rover. Fix: take the amplifier from a cargo pod, the fallen mast or a weather station, and keep the old rover as an optional memorial stop.
 - **[PROPS]** Confirm that agency marks were removed from oldrover.glb textures. Not viewed here.
 - The suit (bone white, teal, bubble helmet with side lamps) does not match a specific film suit in the frames seen.

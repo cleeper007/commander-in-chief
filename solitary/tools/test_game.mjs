@@ -111,6 +111,11 @@ if (opt('fuzz', false)) { // random button mashing, then check that the story ca
       for (let n = 0; n < 9 && k.id() === 'pressure.kits'; n++) k.b.craft('patch'); for (let i = 0; i < 3; i++) k.b.use('breach_' + i); k.b.wait(1); assert(k.G.missions.current().id !== 'pressure', 'pressure finishes from an empty shelf'); }
     console.log('PASS cannot get stuck on patch kits, stocked shelf or empty');
   } catch (e) { fail++; console.log('FAIL patch kits:', e.message, e.stack.split('\n')[2]); }
+  try { // the sounder supplies the amplifier in two steps, and the old rover never supplies anything
+    const G = await make(), b = new Bot(G), v = G.inventory; G.missions.newGame('survivor'); G.missions.debug.goto('donor'); const sum = () => JSON.stringify([v.pack, v.store, v.bed, v.tools]), had = sum();
+    b.use('oldrover'); assert(sum() === had && G.missions.objective().id === 'donor.ping', 'the old rover must not give items or advance the story'); assert(!b.item('oldrover').enabled(), 'the rover is looked at once');
+    b.use('sounder'); assert(!v.total('amp') && G.missions.objective().id === 'donor.amp', 'ping first'); b.use('sounder'); b.wait(1); assert(v.total('amp') === 1 && G.missions.current().id === 'relay', 'amplifier from the sounder'); const c = v.total('cell'); b.use('sounder_cell'); assert(v.total('cell') === c + 3, 'three cells'); console.log('PASS sounder gives the amplifier, old rover gives nothing');
+  } catch (e) { fail++; console.log('FAIL sounder:', e.message, e.stack.split('\n')[2]); }
   // every mission can be reached and settled on its own, and survives a save round trip
   const G = await make(); for (const m of G.missions.list) { G.missions.newGame('survivor'); G.missions.debug.goto(m.id); assert(G.missions.objective(), 'objective ' + m.id); const a = JSON.stringify(G.missions.save()); G.survival.checkpoint('test'); G.missions.debug.complete(); assert(G.survival.rewind(-1), 'rewind'); assert(JSON.stringify(G.missions.save()) === a, 'save round trip ' + m.id); }
   console.log(`PASS goto, complete and rewind on ${G.missions.list.length} missions, ${G.missions.debug.list().length} steps`);

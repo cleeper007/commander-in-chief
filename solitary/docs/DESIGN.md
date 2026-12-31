@@ -33,7 +33,7 @@ Rules for fairness: warnings come in two or three steps, death always offers a r
 | 212 | Airburst, Holding pressure, Dust and sunlight, Making air | Move, hold, craft, read the console |
 | 213 | Ten percent water, Mustard | Digging sites, oven, growth over sols |
 | 214 | Airmail | The Mule, load, range |
-| 215, 216 | Donor, A crab that went to university | Long drive, build the relay |
+| 215, 216 | Echo sounder, A crab that went to university | Long drive to the first crew's ground sounder, fire it once, take its amplifier, build the relay |
 | 217 | Weather | Storm: get home, shed load, live on the battery |
 | 219 | Line of sight, One small ship | Climb on foot, dish alignment, first contact |
 | 221 | The list, Room for six | Clear the pad, stock the station |
@@ -43,7 +43,7 @@ Rules for fairness: warnings come in two or three steps, death always offers a r
 ## Choices after contact (sols 218 to 223)
 - **Room for six** has five targets (air, water, meals, panels, bunks) and too few sols to coast through them. It is never a gate: the crew's last call and the ending reflect how many were met.
 - **Four calls** each offer a choice with a cost: more oxygen or more sun; brighter grow lamps that eat the battery; small personal ones.
-- **The board** lists optional work: the buried pantry, three rock cores, the old rover's cell, overlooks.
+- **The board** lists optional work: the buried pantry, three rock cores, the sounder's spare cells, overlooks, and an old rover to look at. Nothing is ever taken from the rover and it plays no part in making contact.
 - **Incidents** (dust devils, a leak, a tripped oxygenator) break up long sols, never while she is asleep.
 
 ## Interface
