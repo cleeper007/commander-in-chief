@@ -17,6 +17,9 @@ export const LOG = {
   storm3: ['After', 'The sky is back. Everything I own is the same colour. Going to dig out the panels, then I am going to walk up a cliff.'],
   climb: ['Top of the delta', 'A river built this, one flood at a time, about three and a half billion years ago. Each pale band is a season somebody could have stood in. I set a radio on top of it. It seemed rude not to say something first, so I said hello to the river.'],
   contact: ['Contact', 'They heard me. Seven months of silence is only what the schedule calls a quiet cruise, and twelve sols is not long at all. My hands are still shaking. Dr Haddad had money on me. I have not asked how much, or at what odds.'],
+  six: ['Room for six', 'A station for one person is a hobby. For six it is a supply chain. Five more pairs of lungs, five more breakfasts, five people who will want somewhere to sleep that is not the floor. I have written it on the wall in grease pencil. The wall is now official.'],
+  pantry: ['Winter pantry', 'The first crew buried eight meals against a bad winter, and then had a good one. Every tube is paella. I would like to be snobbish about it and I am not able to be.'],
+  cores: ['A rock for the doctor', 'She has crossed all that way looking at a brown dot through a window the size of a tray. I labelled the core with the date, the place and "handle with joy".'],
   pad: ['The list', 'Clear the pad and light it. An engine exhaust at that range turns a pebble into a rifle round, so every loose piece goes. Six lamps in a ring, so they can find the one flat place in forty five kilometres of crater.'],
   burn: ['Sol 224', 'I said go. Somewhere past the sky an engine lit and burned for eleven minutes, and I could not hear it, or see it, or help. Then the radio said "captured" and I sat down on the floor.'],
   noburn: ['Sol 224', 'I told them to go home. It was the honest answer and I will be having an argument with it for twenty six months. They are sending a pod.'],
@@ -49,6 +52,19 @@ export const SAY = {
   pod2: 'Lamps, cells, two air bottles. That is all three.',
   amp: 'Got it. Thank you. Truly. Rest now.',
   relay: 'Sixteen kilos. It looks like a crab that went to university.',
+  ampq: 'There is a clock still running in there, on its last three cells. I could use three cells.',
+  ampcell: 'And that is the clock stopped. I said sorry. It did not help either of us.',
+  shedq: 'One kilowatt. That is the cabin heater or the greenhouse lamps. Not both.',
+  wilt: 'The mustard is going grey at the edges. It needs lamps.',
+  devil1: 'Dust devil, straight through the solar field. Knocked two over, cleaned the rest. I have had worse staff.',
+  stacktrip: 'It is quiet in here. The oxygenator has tripped its breaker. I liked the noise better.',
+  leak1: 'Two kilopascals down since I went to bed. Something small, and it is hissing.',
+  devil2: 'Another dust devil. It has a system, I think.',
+  six: 'Air, water, food, power, beds. Five things for five people. Fine.',
+  ready5: 'That is everything on the wall crossed out. I might draw it again just to cross it out.',
+  bunks: 'Five bunks. They look like shelves. They are shelves.',
+  pantry: 'Eight tubes of paella. The first crew were either very careful or very sick of paella.',
+  core: 'There. Three billion years, eight centimetres.',
   storm: 'Barometer is falling. That is not a good curve.',
   shed: 'Under one kilowatt. Quiet enough to hear the dust.',
   seam: 'Pressure alarm. A seam has gone. Of course it is two in the morning.',
@@ -89,6 +105,11 @@ export const FINDS = [
   { id: 'log_3', kind: 'note', name: 'Card taped to a survey stake', at: 'littleBowlRim+9', text: '"Echo test at Little Bowl. Shouted into the suit mic for a full minute. Sound does 240 metres a second here and the high notes get there slightly before the low ones. No echo. Carbon dioxide swallows it. P.A."' },
 ];
 
+export const CORES = [
+  { id: 'core_0', kind: 'core', name: 'Core, lake floor', at: [128, 176], text: 'Fine-grained and dark, almost purple on the cut face. Mud that settled in still water, one storm at a time, while Earth was busy inventing slime.' },
+  { id: 'core_1', kind: 'core', name: 'Core, foot of the cliff', at: 'overhang+7', text: 'Tilted layers, a finger thick. The river dropped its sand down this slope and the slope walked forward into the lake. You can count the steps.' },
+  { id: 'core_2', kind: 'core', name: 'Core, river gravel', at: 'relaySite+12', text: 'Pebbles, properly round ones. Only moving water does that. Somebody will write a very long paper about this eight centimetres.' },
+];
 // who: 'us' | 'them'. choices are arrays. {dist} {delay} {press} {water} {air} are filled in from state.
 export const RADIO = {
   contact: {
@@ -107,6 +128,56 @@ export const RADIO = {
       { them: 'We have been drinking this coffee for seven months. We will bring you what is left as a warning. Wayfarer out. It is very good to hear you, Tess.' },
     ],
   },
+  call_0: {
+    who: 'Ferreira',
+    lines: [
+      { sys: '{dist} million kilometres. {delay} seconds each way.' },
+      { them: 'Cairn, this is Ferreira, engineering. Sorry about the hour. What hour is it?' },
+      { us: ['Whichever one has coffee in it.', 'Half past Mars. What have you broken?'] },
+      { them: 'Nothing, which is why I am bored. Your relay gives me a data line, and I can push one software patch down it before the window closes. One. It is a very thin line.' },
+      { them: 'I can loosen the limits on your oxygenator, so it makes a third more air. Or I can rewrite the solar controller and get you a tenth more power. Which?' },
+      { ask: [['stack', 'The oxygenator.'], ['solar', 'The solar field.']] },
+    ],
+    stack: [{ them: 'Sent. It will run a little hot and sound a little smug.' }, { sys: 'The oxygenator now makes 120 grams an hour.' }],
+    solar: [{ them: 'Sent. Your panels now believe they are better panels. Do not tell them otherwise.' }, { sys: 'The solar field now gives a tenth more.' }],
+  },
+  call_1: {
+    who: 'Dr Haddad',
+    lines: [
+      { them: 'Tess, it is Haddad. Medical question first. Are you eating?' },
+      { us: ['Mustard, mostly.', 'Define eating.'] },
+      { them: 'I was afraid of that. The first crew buried a winter pantry and never needed it. It is in their paper notes, which nobody scanned. Except that I did, because it is a long flight. I am putting it on your map.' },
+      { them: 'That was the doctor. This is the geologist. If you pass a good rock, chip me a core. Lake floor, foot of the cliff, or the river on top. Any of them. I have been looking at that crater through a window for seven months.' },
+      { us: ['I will bring you a rock.', 'You are asking a woman with a list for a rock.'] },
+      { them: 'Yes.' },
+      { sys: 'The pantry and three core sites are on the map.' },
+    ],
+  },
+  call_2: {
+    who: 'Brandt',
+    lines: [
+      { them: 'Cairn, Brandt. I grow things. They tell me you have mustard. What does it look like?' },
+      { us: ['Six wet handkerchiefs with ambitions.', 'Green. You have no idea how green.'] },
+      { them: 'Do not make me cry in free fall, it does not go anywhere. Listen. You live on a planet made of plant food. Bleed a little of the outside air into the greenhouse, double the lamps, and they will grow twice as fast. It costs you another 0.4 kilowatts.' },
+      { them: 'Or leave them be and keep the power. I am not the one who has to brush the panels.' },
+      { ask: [['lamps', 'Double the lamps.'], ['calm', 'Leave them be. I need the power.']] },
+    ],
+    lamps: [{ them: 'Good. Talk to them as well. It does nothing for the plants.' }, { sys: 'Greenhouse growth doubled. Lamps now draw 0.8 kW.' }],
+    calm: [{ them: 'Fair. Slow greens taste better anyway. That is not science, that is my grandmother.' }],
+  },
+  call_3: {
+    who: 'Soto',
+    lines: [
+      { them: 'Cairn, Soto. I am the one who has to park this thing next to you. Tell me about the ground.' },
+      { us: ['Firm, flat, a few ripples to the north. It drains well. It has not rained for three billion years.', 'It is the only flat place I have, and I swept it.'] },
+      { them: 'Ninety metres from your front door. I will try not to scratch it.' },
+      { them: 'We are making a list too. First thing you want when that hatch opens. Weight limit, two hundred grams.' },
+      { ask: [['orange', 'An orange.'], ['bread', 'Bread. Actual bread.'], ['hatch', 'Nothing. Just open the hatch.']] },
+    ],
+    orange: [{ them: 'There is one left. It has been under guard since week nine.' }],
+    bread: [{ them: 'Brandt bakes on Sundays. It is flat, and until Sol 226 it also floats. I will put your name on it.' }],
+    hatch: [{ them: 'Copy. The hatch is free.' }],
+  },
   burn: {
     who: 'Wayfarer',
     lines: [
@@ -114,6 +185,9 @@ export const RADIO = {
       { us: ['Pad is clear. Six lamps ready to go in the ground.'] },
       { them: 'Station?' },
       { us: ['Pressure {press} kilopascals, {water} litres in the tank, {air} kilos of oxygen in reserve.'] },
+      { ready: [4, 5], them: 'Haddad has been reading your numbers out to the others. She did voices.' },
+      { ready: [2, 3], them: 'That is tight for six. We have lived in tight for seven months.' },
+      { ready: [0, 1], them: 'That is thin, Tess. That is one person\'s station with six people in it. We can carry some down with us. Be honest with me.' },
       { them: 'Copy. Then it is your call, Cairn. If we light this engine we are staying. Go or no go?' },
       { decide: [['go', 'Go.'], ['no', 'No go. Swing by, and send a pod.']] },
     ],
@@ -141,6 +215,13 @@ export const DEATH = {
 export const ENDINGS = {
   landed: { title: 'Cairn Station, crew of six', lines: ['The hatch opens. Someone very tall gets the last step wrong.', '"Permission to come in?" says Dr Haddad.', '"Wipe your feet," says Tess.'] },
   alone: { title: 'The long way round', lines: ['A light crosses the north west, right on time, and does not stop.', 'Four sols later a pod comes down with food, spare seals and a jar of truly terrible coffee.', 'Tess puts a stone on the cairn. Then she goes in to water the mustard.'] },
+};
+export const COLOUR = { // extra ending lines, picked from what the player did
+  ready: ['There is not quite enough of anything. They have carried down what they could, and by morning everyone is outside with a brush.', 'It is a little cold and a little crowded. Nobody minds at all.', 'The shelf is full and the beds are made. Adeyemi looks round and says, "You cleaned."'],
+  orange: 'Soto puts an orange in her glove. It is the brightest thing in the crater.',
+  bread: 'The bread is flat and slightly square. Nobody says a word until she has finished it.',
+  core: 'Dr Haddad is handed a rock and goes completely silent.',
+  clock: 'Out past the last pod, an old rover is still keeping the time.',
 };
 export const POOL = [ // morning lines for sols without their own entry
   'Slept. Checked the pressure before I opened my eyes, which is a sound you can learn.',

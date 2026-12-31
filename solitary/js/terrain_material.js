@@ -47,7 +47,7 @@ varying vec3 vWP; varying float vDist;
 vec3 solVertex(vec2 g) {
   int id = gl_InstanceID + uInstOff; vec4 n = texelFetch(uInst, ivec2(id & 255, id >> 8), 0);
   vec2 p = n.xy + g * n.z; float r1 = uRanges[int(n.w)];
-  float d = length(vec3(p - uCamT.xz, uCamT.w)), m = clamp((d - r1 * 0.72) / (r1 * 0.24), 0.0, 1.0);
+  float d = length(vec3(p - uCamT.xz, uCamT.w)), m = clamp((d - r1 * 0.85) / (r1 * 0.13), 0.0, 1.0);
   p -= fract(g * 0.5) * 2.0 * n.z * m;
   float y = solBase(p), dd = length(vec3(p - uCamT.xz, uCamT.w));
   float f = 1.0 - smoothstep(90.0, 170.0, dd); if (f > 0.0) y += solDetail(p) * f;
@@ -60,7 +60,7 @@ varying vec3 vWP; varying float vDist;
 uniform vec4 uL0, uL1, uL2, uPads, uCamT;
 uniform highp sampler2D uDetail; uniform sampler2D uNrm, uMacro, uTrack;
 uniform mediump sampler2DArray uGC, uGN;
-uniform vec4 uTrackC; uniform vec3 uSunT;
+uniform vec4 uTrackC; uniform vec3 uSunT; uniform float uTap2; // distance up to which the second stochastic tap is paid for
 vec3 gN; vec3 gAlb; float gRough, gAO;
 float solPad(vec2 p) { return smoothstep(30.0, 60.0, distance(p, uPads.xy)) * smoothstep(11.0, 24.0, distance(p, uPads.zw)); }
 vec2 solRot(vec2 p) { return vec2(p.x * 0.33 + p.y * 0.19 + 7.0, p.y * 0.33 - p.x * 0.19 + 3.0); }
@@ -77,6 +77,7 @@ vec2 h2(float n) { return fract(sin(vec2(n * 17.13 + 1.7, n * 41.71 + 9.2)) * 43
 // two-tap stochastic tiling (after I. Quilez): neighbouring patches read different offsets of the scan
 Lay lay(float id, vec2 uv, vec2 dx, vec2 dy, float idx) {
   float l = idx * 7.0, i = floor(l), f = l - i; vec2 oa = h2(i), ob = h2(i + 1.0);
+  if (vDist > uTap2) { vec2 o = f > 0.5 ? ob : oa; vec4 n = textureGrad(uGN, vec3(uv + o, id), dx, dy); return Lay(textureGrad(uGC, vec3(uv + o, id), dx, dy).rgb, n.rg * 2.0 - 1.0, n.b); }
   vec4 na = textureGrad(uGN, vec3(uv + oa, id), dx, dy), nb = textureGrad(uGN, vec3(uv + ob, id), dx, dy);
   vec3 ca = textureGrad(uGC, vec3(uv + oa, id), dx, dy).rgb, cb = textureGrad(uGC, vec3(uv + ob, id), dx, dy).rgb;
   f = smoothstep(0.25, 0.75, f - 0.35 * (na.b - nb.b));
@@ -124,7 +125,7 @@ void groundShade() {
   for (int i = 0; i < 5; i++) { w[i] = max(w[i] - th, 0.0); tot += w[i]; }
   for (int i = 0; i < 5; i++) { w[i] /= tot; col += A[i].c * w[i]; gn += A[i].n * w[i]; hh += A[i].h * w[i]; }
   // second octave of colour variation hides tiling in the middle distance
-  vec2 pf = vec2(p.y, -p.x) * 0.071; float far2 = texture(uGC, vec3(pf, 2.0)).g / 0.13; col *= mix(1.0, clamp(far2, 0.6, 1.5), 0.30 * smoothstep(4.0, 40.0, dist) * (1.0 - smoothstep(400.0, 900.0, dist)));
+  if (uTap2 > 0.0 && dist > 4.0 && dist < 900.0) { vec2 pf = vec2(p.y, -p.x) * 0.071; float far2 = texture(uGC, vec3(pf, 2.0)).g / 0.13; col *= mix(1.0, clamp(far2, 0.6, 1.5), 0.30 * smoothstep(4.0, 40.0, dist) * (1.0 - smoothstep(400.0, 900.0, dist))); }
   // orbital albedo: large scale tone + hue shift (dark = basaltic sand, bright = pale delta rock)
   float mm = mix(mix(1.0, macro, 0.8), macro, smoothstep(20.0, 120.0, dist)); mm = mix(1.0, mm, 0.35 + 0.65 * pad);
   float lum = dot(col, vec3(0.3, 0.5, 0.2));
@@ -176,27 +177,31 @@ function patch(mat, kind, U, defs) {
 async function loadLayers(G, n = 5) {
   const N = 1024, C = new Uint8Array(N * N * 4 * n), M = new Uint8Array(N * N * 4 * n);
   const cv = document.createElement('canvas'); cv.width = N; cv.height = N * 3; const x = cv.getContext('2d', { willReadFrequently: true });
+  const imgs = await Promise.all(Array.from({ length: n }, (_, i) => Promise.all([G.assets.tex(`tex/ground_c${i}.webp`, { mips: false }), G.assets.tex(`tex/ground_n${i}.webp`, { mips: false })])));
   for (let i = 0; i < n; i++) {
-    const [c, m] = await Promise.all([G.assets.tex(`tex/ground_c${i}.webp`, { mips: false }), G.assets.tex(`tex/ground_n${i}.webp`, { mips: false })]);
-    x.drawImage(c.image, 0, 0); C.set(x.getImageData(0, 0, N, N).data, N * N * 4 * i);
+    const [c, m] = imgs[i];
+    x.drawImage(c.image, 0, 0); C.set(x.getImageData(0, 0, N, N).data, N * N * 4 * i); await new Promise(r => setTimeout(r, 0));
     x.drawImage(m.image, 0, 0); const d = x.getImageData(0, 0, N, N * 3).data, o = N * N * 4 * i, q = N * N * 4;
     for (let k = 0; k < q; k += 4) { M[o + k] = d[k]; M[o + k + 1] = 255 - d[q + k]; M[o + k + 2] = d[q * 2 + k]; M[o + k + 3] = 255; }
+    await new Promise(r => setTimeout(r, 0));
   }
-  const mk = (d, cs) => { const t = new THREE.DataArrayTexture(d, N, N, n); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = cs; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min({ low: 2, medium: 4, high: 8, ultra: 16 }[G.quality] ?? 8, G.renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; t.onUpdate = () => { t.image.data = null; }; return t; };
+  cv.width = cv.height = 0;
+  const mk = (d, cs) => { const t = new THREE.DataArrayTexture(d, N, N, n); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = cs; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min({ low: 2, medium: 4, high: 6, ultra: 16 }[G.quality] ?? 8, G.renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; t.onUpdate = () => { t.image.data = null; }; return t; };
   return { color: mk(C, THREE.SRGBColorSpace), normal: mk(M, THREE.NoColorSpace) };
 }
 
 export async function createGroundMaterial(G, { uniforms, W, HH, L, mask, T }) {
   const layers = await loadLayers(G);
   // macro normals from the height layers, same atlas layout
-  const nd = new Uint8Array(W * HH * 4);
-  for (const l of L) { const n = l.n, H = l.H, k = l.q / (2 * l.step); for (let j = 0; j < n; j++) { const a = Math.max(0, j - 1) * n, b = Math.min(n - 1, j + 1) * n; for (let i = 0; i < n; i++) { const gx = (H[j * n + Math.min(n - 1, i + 1)] - H[j * n + Math.max(0, i - 1)]) * k, gz = (H[b + i] - H[a + i]) * k, r = 1 / Math.sqrt(1 + gx * gx + gz * gz), o = ((l.oy + j) * W + l.ox + i) * 4; nd[o] = (-gx * r * .5 + .5) * 255 + .5; nd[o + 1] = (-gz * r * .5 + .5) * 255 + .5; nd[o + 3] = 255; } } }
+  const nd = new Uint8Array(W * HH * 2);
+  for (const l of L) { const n = l.n, H = l.H, k = l.q / (2 * l.step); for (let j = 0; j < n; j++) { const a = Math.max(0, j - 1) * n, b = Math.min(n - 1, j + 1) * n; for (let i = 0; i < n; i++) { const gx = (H[j * n + Math.min(n - 1, i + 1)] - H[j * n + Math.max(0, i - 1)]) * k, gz = (H[b + i] - H[a + i]) * k, r = 1 / Math.sqrt(1 + gx * gx + gz * gz), o = ((l.oy + j) * W + l.ox + i) * 2; nd[o] = (-gx * r * .5 + .5) * 255 + .5; nd[o + 1] = (-gz * r * .5 + .5) * 255 + .5; } } }
   const lin = { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: Math.min(8, G.renderer.capabilities.getMaxAnisotropy()) };
-  const uNrm = T(nd, W, HH, THREE.RGBAFormat, THREE.UnsignedByteType, lin), uMacro = T(mask.data, W, HH, THREE.RGBAFormat, THREE.UnsignedByteType, lin);
+  const uNrm = T(nd, W, HH, THREE.RGFormat, THREE.UnsignedByteType, { ...lin, onUpdate: t => { t.image.data = null; } }), uMacro = T(mask.data, W, HH, THREE.RGBAFormat, THREE.UnsignedByteType, lin);
   const tracks = createTracks(G);
-  Object.assign(uniforms, { uGC: { value: layers.color }, uGN: { value: layers.normal }, uNrm: { value: uNrm }, uMacro: { value: uMacro }, uTrack: { value: tracks.texture }, uTrackC: { value: tracks.center } });
+  Object.assign(uniforms, { uGC: { value: layers.color }, uGN: { value: layers.normal }, uNrm: { value: uNrm }, uMacro: { value: uMacro }, uTrack: { value: tracks.texture }, uTrackC: { value: tracks.center }, uTap2: { value: 60 } });
+  const TAP = { low: 0, medium: 25, high: 60, ultra: 1e6 }, setQuality = q => { uniforms.uTap2.value = TAP[q] ?? 60; }; setQuality(G.quality);
   const defs = `#define SOL_N0 ${L[0].n}\n#define SOL_N1 ${L[1].n}\n#define SOL_N2 ${L[2].n}\n#define SOL_W ${W}.0\n#define SOL_H ${HH}.0\n#define SOL_DN 512\n#define SOL_DS 16.0\n`;
   const surface = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, fog: true }), depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   patch(surface, 'surface', uniforms, defs); patch(depth, 'depth', uniforms, defs);
-  return { surface, depth, tracks, layers, update: dt => tracks.update(dt) };
+  return { surface, depth, tracks, layers, setQuality, update: dt => tracks.update(dt) };
 }

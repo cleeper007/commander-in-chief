@@ -22,14 +22,27 @@ export async function createRover(G) {
   const S = SPEC, root = new THREE.Group(); root.name = 'rover';
   let model = null, nodes = {};
   try {
-    model = await loadKit(G, 'models/rover.glb', { dynamic: true });
+    model = await loadKit(G, 'models/rover.glb', { dynamic: true, rig: true, lodAt: [13, 60], minor: 45 });
     model.scene.traverse(o => { if (o.name) nodes[o.name] = o; });
     root.add(model.scene);
   } catch (e) { console.warn('[rover] model missing, using stand-in', e.message); nodes = standIn(root); }
   G.scene.add(root);
 
   const nUp = 1.0;
-  const ground = (x, z) => G.terrain ? G.terrain.height(x, z) : 0;
+  // wheels feel stones up to axle-ish height as smooth domes; anything taller is a wall for obstacles()
+  const stones = [], CLIMB = 0.42;
+  const ground = (x, z) => {
+    let h = G.terrain ? G.terrain.height(x, z) : 0;
+    for (let i = 0; i < stones.length; i += 4) { const dx = x - stones[i], dz = z - stones[i + 1], k = 1 - (dx * dx + dz * dz) * stones[i + 2]; if (k > 0) { const t = stones[i + 3] - (1 - Math.sqrt(k)) * 0.35; if (t > h) h = t; } }
+    return h;
+  };
+  function gatherStones(x, z) { // once per frame, from the scatter cells around the rover
+    stones.length = 0; const CL = G.rocks?.classes; if (!CL || !G.terrain) return;
+    for (const c of CL) { if (!c.cells || !c.cell) continue; const C = c.cell, m = 2.6; for (let j = Math.floor((z - m) / C); j <= Math.floor((z + m) / C); j++) for (let i = Math.floor((x - m) / C); i <= Math.floor((x + m) / C); i++) { const L = c.cells.get(i * 65536 + j); if (!L) continue; for (const s of L) {
+      if (s.dr || s.size < 0.16 || s.size > 1.6 || Math.abs(s.x - x) > m || Math.abs(s.z - z) > m) continue; const up = s.top - G.terrain.height(s.x, s.z); if (!(up > 0.05 && up < CLIMB)) continue;
+      const r = Math.max(0.12, s.size * 0.42); stones.push(s.x, s.z, 1 / (r * r), s.top - 0.02); if (stones.length > 96) return;
+    } } }
+  }
   const normalAt = (x, z, out) => G.terrain ? G.terrain.normal(x, z, out) || out : out.set(0, 1, 0);
   const surfaceAt = (x, z) => SURF[G.terrain?.surface?.(x, z)] ?? SURF.gravel;
 
@@ -174,7 +187,7 @@ export async function createRover(G) {
     for (const [z, rad] of circles) {
       rel.set(0, 0.55, z).sub(com).applyQuaternion(q); cPos.copy(p).add(rel); t0.copy(cPos);
       let hit = pushOut(cPos, rad);
-      if (G.rocks?.collide) { t2.copy(cPos); t2.y -= 0.2; if (G.rocks.collide(t2, rad * 0.86, { minHeight: 0.42, rover: true })) { cPos.x = t2.x; cPos.z = t2.z; hit = true; } }
+      if (G.rocks?.collide) { t2.copy(cPos); t2.y -= 0.45; if (G.rocks.collide(t2, rad * 0.86)) { cPos.x = t2.x; cPos.z = t2.z; hit = true; } }
       if (!hit) continue;
       t1.subVectors(cPos, t0); t1.y = 0; const d = t1.length(); if (d < 1e-5) continue; t1.divideScalar(d);
       p.addScaledVector(t1, Math.min(d, 0.25));
@@ -195,6 +208,7 @@ export async function createRover(G) {
     fw.set(0, 0, 1).applyQuaternion(qi); left.set(1, 0, 0).applyQuaternion(qi);
     api.yaw = Math.atan2(fw.x, fw.z); api.pitch = Math.asin(clamp(fw.y, -1, 1)); api.roll = Math.asin(clamp(left.y, -1, 1));
   }
+  api.ground = ground; api.stoneCount = () => stones.length / 4;
   api.place = (x, z, yaw = 0, settle = true) => {
     p.set(x, ground(x, z) + S.com[1] + 0.12, z); q.setFromAxisAngle(t0.set(0, 1, 0), yaw);
     normalAt(x, z, t1); qi.setFromUnitVectors(t0.set(0, 1, 0), t1); q.premultiply(qi);
@@ -205,7 +219,6 @@ export async function createRover(G) {
 
   // ---------- visuals
   const eul = new THREE.Euler();
-  const lampNodes = Object.values(nodes).filter(o => /^lamp_/.test(o.name)), brakeNodes = Object.values(nodes).filter(o => /^brakelamp_/.test(o.name));
   const damperT = V(), damperB = V();
   function visuals(dt) {
     for (const wh of wheels) {
@@ -256,7 +269,7 @@ export async function createRover(G) {
       if (active && (input.x || input.y || !input.brake)) { api.asleep = false; sleepT = 0; }
       if (!api.asleep) {
         acc.t = Math.min(acc.t + dt, 0.1); const h = 1 / 120;
-        const preV = v.y, air = api.airborne;
+        const preV = v.y; gatherStones(p.x, p.z);
         while (acc.t >= h) { p0.copy(p); q0.copy(q); substep(h, input); acc.t -= h; if ((G.time.frame & 0) === 0) api._o = (api._o || 0) + 1; if (api._o % 4 === 0) obstacles(); }
         if (!isFinite(p.x + p.y + p.z + q.x + v.x + w.x)) { console.error('[rover] state lost, resetting'); api.place(api.pos.x || 14, api.pos.z || 16, api.yaw || 0); }
         sync(acc.t / h);
@@ -271,12 +284,12 @@ export async function createRover(G) {
     const night = G.sun ? clamp((0.06 - (G.sun.elevation ?? 0.5)) * 8, 0, 1) : 0, on = api.headlights ? 1 : 0;
     api.lightLevel = damp(api.lightLevel, on, 12, dt); 
     spot.intensity = 320 * api.lightLevel; work.intensity = 1.1 * api.lightLevel * night;
-    for (const o of lampNodes) glow(o, api.lightLevel * 14); for (const o of brakeNodes) glow(o, (api.driving && input.brake > 0.2 ? 6 : 0.4) * (api.driving || api.lightLevel > 0.1 ? 1 : 0));
-    if (nodes.screen) glow(nodes.screen, api.driving ? 0.5 : 0.05);
+    glow('lamp', api.lightLevel * 14); glow('brakelamp', (api.driving && input.brake > 0.2 ? 6 : 0.4) * (api.driving || api.lightLevel > 0.1 ? 1 : 0));
+    glow('screen', api.driving ? 0.5 : 0.05);
     if (api.driving) { G.audio?.set?.('roverSpeed', Math.abs(api.speed)); G.audio?.set?.('roverLoad', clamp(Math.abs(input.y) * 0.5 + api.slip * 0.3 + Math.max(0, api.pitch), 0, 1)); if (G.player?.drive) { G.player.drive.steer = api.steer / S.steerMax; G.player.drive.throttle = input.y; } }
-    camera(dt); hold.pos.copy(api.pos).addScaledVector(left.set(1, 0, 0).applyQuaternion(root.quaternion), 0.8); hold.pos.y += 0.9;
+    G.props?.tick?.(); camera(dt); hold.pos.copy(api.pos).addScaledVector(left.set(1, 0, 0).applyQuaternion(root.quaternion), 0.8); hold.pos.y += 0.9;
   };
-  function glow(o, k) { o.traverse(m => { if (m.isMesh) for (const a of [].concat(m.material)) if (a.emissive) a.emissiveIntensity = k; }); }
+  function glow(name, k) { const m = model?.materials[name]; if (m) m.emissiveIntensity = k; }
 
   function land(vy, t) {
     const k = clamp(vy / 3, 0.2, 1.5); api.cameraTarget.shake = Math.max(api.cameraTarget.shake, 0.25 * k);
@@ -336,11 +349,11 @@ export async function createRover(G) {
     return best?.pos ?? api.pos.clone().add(new THREE.Vector3(1.6, 0, 0));
   };
   // the player object is a child of the seat anchor, so boarding is a little path in seat space: ground -> step -> sill -> seat
-  const smooth = t => t * t * (3 - 2 * t), PATH = [[1.02, -0.6, 0.42], [0.46, -0.24, 0.40], [0.34, -0.04, 0.26], [0, 0, 0]].map(a => new THREE.Vector3(...a));
+  const smooth = t => t * t * (3 - 2 * t), PATH = [[1.02, -0.6, 0.42], [0.66, -0.36, 0.40], [0.40, -0.20, 0.28], [0, 0, 0]].map(a => new THREE.Vector3(...a));
   const tween = (secs, fn) => new Promise(r => { let t = 0; fn(0); const off = G.events.on('roverTick', d => { t = Math.min(1, t + d / secs); fn(t); if (t >= 1) { off(); r(); } }); });
   const along = (pts, t, out) => { const n = pts.length - 1, f = Math.min(n - 1e-6, t * n), i = f | 0, k = smooth(f - i); out.lerpVectors(pts[i], pts[i + 1], k); out.y += Math.sin(k * Math.PI) * 0.09 * (i < 2 ? 1 : 0); return out; };
   const nearSide = pos => { root.updateMatrixWorld(true); return root.worldToLocal(t0.copy(pos)).x >= 0 ? 1 : -1; };
-  const sidePath = side => side > 0 ? PATH : [new THREE.Vector3(-1.74, -0.6, 0.42), new THREE.Vector3(-1.18, -0.24, 0.40), new THREE.Vector3(-0.98, -0.04, 0.30), PATH[3]];
+  const sidePath = side => side > 0 ? PATH : [new THREE.Vector3(-1.74, -0.6, 0.42), new THREE.Vector3(-1.38, -0.36, 0.40), new THREE.Vector3(-1.12, -0.20, 0.28), PATH[3]];
   api.enter = async () => {
     if (api.driving || busy || !api.enabled) return false; busy = true; hold.busy = true;
     try {
@@ -349,7 +362,7 @@ export async function createRover(G) {
         const pts = sidePath(nearSide(P.pos)), yaw0 = Math.atan2(Math.sin((P.yaw || 0) - api.yaw), Math.cos((P.yaw || 0) - api.yaw)), first = seat.worldToLocal(P.pos.clone()); if (first.length() < 3) pts[0] = first; else pts[0] = pts[0].clone();
         P.seat(seat); api.cameraTarget.active = true; const o = P.object; let sat = false; P.play('mount', { speed: 1.1, fadeIn: 0.12, lock: true });
 await tween(1.95, t => { // 'mount' is two high steps (1.1 s): ground -> step -> sill, then turn and sit
-          const k = t < 0.56 ? t / 0.56 * 2 / 3 : 2 / 3 + (t - 0.56) / 0.44 / 3; if (t > 0.47 && !sat) { sat = true; P.play('sit_enter', { start: 0.45, speed: 1.35, fadeIn: 0.28, lock: true }); }
+          const k = t < 0.56 ? t / 0.56 * 2 / 3 : 2 / 3 + (t - 0.56) / 0.44 / 3; if (t > 0.42 && !sat) { sat = true; P.play('sit_enter', { start: 0.42, speed: 1.3, fadeIn: 0.28, lock: true }); }
           along(pts, k, o.position); o.rotation.set(0, yaw0 * (1 - smooth(clamp((t - 0.3) / 0.45, 0, 1))), 0);
         });
         o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); P.play('drive', { loop: true, fadeIn: 0.35, lock: true });

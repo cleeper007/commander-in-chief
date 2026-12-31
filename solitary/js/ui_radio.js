@@ -42,7 +42,7 @@ export function createDish(G, U) {
     const X = px(aim.az), Y = py(aim.el), R = Math.max(13, 2.1 * ppd()); cx.shadowBlur = 5; cx.lineWidth = 2; cx.strokeStyle = '#fffaf0'; cx.beginPath(); cx.arc(X, Y, R, 0, 7); cx.stroke(); for (const q of [0, 1, 2, 3]) { const c = Math.cos(q * 1.5708), s = Math.sin(q * 1.5708); cx.beginPath(); cx.moveTo(X + c * R, Y + s * R); cx.lineTo(X + c * (R + 9), Y + s * (R + 9)); cx.stroke(); }
     if (lock > 0) { cx.strokeStyle = '#dbe35a'; cx.lineWidth = 5; cx.beginPath(); cx.arc(X, Y, R + 5, -1.5708, -1.5708 + clamp(lock) * 6.2832); cx.stroke(); }
     // spectrum: noise floor with the carrier standing out of it
-    const x0 = W * .06, x1 = W * .94, yb = H - (H < 520 ? 46 : 62), hh = Math.min(H * .2, 150), n = 190, cen = .56 + .012 * Math.sin(t * .4), db = Math.max(0, 1 + Math.log10(Math.max(sig, 1e-3)) / 2.6); cx.lineWidth = 1.6; cx.strokeStyle = db > .75 ? '#dbe35a' : '#f1eadc'; cx.beginPath();
+    const x0 = W * .06, x1 = W * .94, yb = H - (H < 520 ? 46 : W < 700 ? 92 : 62), hh = Math.min(H * .2, 150), n = 190, cen = .56 + .012 * Math.sin(t * .4), db = Math.max(0, 1 + Math.log10(Math.max(sig, 1e-3)) / 2.6); cx.lineWidth = 1.6; cx.strokeStyle = db > .75 ? '#dbe35a' : '#f1eadc'; cx.beginPath();
     for (let i = 0; i <= n; i++) { const f = i / n, no = (Math.sin(i * 12.99 + t * 37) * 43758.5 % 1 + 1) % 1, y = .06 + .1 * no * (1 - .5 * db) + solar * (.34 + .2 * no) + db * Math.exp(-(((f - cen) / .0085) ** 2)) * .92; const xx = x0 + (x1 - x0) * f, yy = yb - clamp(y) * hh; i ? cx.lineTo(xx, yy) : cx.moveTo(xx, yy); } cx.stroke(); cx.fillStyle = bone(.75); cx.textAlign = 'left'; cx.fillText('8.4 GHz', x0, yb + 14); cx.textAlign = 'right'; cx.fillText(sig > .001 ? `${(10 * Math.log10(sig)).toFixed(0).replace('-', '\u2212')} dB` : 'noise', x1, yb + 14);
   }
   return { el, nofocus: true, key: kd, close() { removeEventListener('keyup', ku); for (const n of ['radio_static', 'radio_tone', 'dish_motor']) A?.loop?.(n, false); if (G.survival) G.survival.ease = 1; G.setpieces?.dishCam?.(false); },
@@ -55,7 +55,7 @@ export function createDish(G, U) {
 }
 
 export function createRadio(G, U, { script = 'contact', fast = false } = {}) {
-  const M = G.missions, src = M.RADIO[script], tape = h('div.tape', { 'aria-live': 'polite' }), pulse = h('i'), way = h('div.way', pulse, h('span', 'You'), h('span', src.who)), ch = h('div.ch'), el = h('div.radio', { role: 'dialog', 'aria-label': 'Radio' }, h('div', tape, way, ch)); let queue = src.lines.slice(), dead = false; const timers = new Set(); let chosen = null;
+  const M = G.missions, src = M.RADIO[script], tape = h('div.tape', { 'aria-live': 'polite' }), pulse = h('i'), way = h('div.way', pulse, h('span', src.who), h('span', 'You')), ch = h('div.ch'), el = h('div.radio', { role: 'dialog', 'aria-label': 'Radio' }, h('div', tape, way, ch)); let queue = src.lines.slice(), dead = false; const timers = new Set(); let chosen = null;
   const wait = s => new Promise(r => { if (fast) return r(); let id; const go = () => { timers.delete(rec); r(); }; const rec = { left: s, go }; timers.add(rec); });
   const line = (cls, t) => { const p = h('p.' + cls, M.fill(t)); tape.append(p); while (tape.children.length > 9) tape.firstChild.remove(); return p; };
   const delay = clamp(M.range().delay, .8, 6); let fly = null;
@@ -63,18 +63,19 @@ export function createRadio(G, U, { script = 'contact', fast = false } = {}) {
   const read = t => Math.max(1.6, t.split(' ').length * .26);
   const pick = opts => new Promise(r => { ch.replaceChildren(...opts.map((o, i) => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('button.lnk', { onclick: () => { ch.replaceChildren(); r([v, t]); } }, M.fill(t)); })); if (fast) return; requestAnimationFrame(() => ch.querySelector('button')?.focus({ preventScroll: true })); });
   async function run() {
-    await wait(.8); while (queue.length && !dead) { const q = queue.shift();
+    await wait(.8); while (queue.length && !dead) { const q = queue.shift(); if (q.ready) { const n = M.readyN?.() ?? 5; if (n < q.ready[0] || n > q.ready[1]) continue; }
       if (q.sys) { line('sys', q.sys); await wait(1.8); }
       else if (q.them) { await send(-1, delay); G.audio?.play?.('transmission'); line('them', q.them); await wait(read(q.them)); }
       else if (q.us) { if (fast && !queue.some(k => k.us)) { await pick(q.us); return; } const [, t] = fast ? [0, q.us[0]] : await pick(q.us); line('us', t); G.audio?.play?.('radio_beep'); await wait(.5); await send(1, delay); }
       else if (q.cross) { line('them', q.cross[0]); line('us', q.cross[0]); await wait(1.6); await send(1, delay * .8); line('them', q.cross[1]); line('us', q.cross[1]); await wait(1.8); line('them', q.cross[2]); await wait(1.4); }
+      else if (q.ask) { const [v, t] = await pick(q.ask); chosen = v; line('us', t); await wait(.5); await send(1, delay); queue.unshift(...src[v]); }
       else if (q.decide) { const [v, t] = await pick(q.decide); chosen = v; line('us', t); await wait(.6); await send(1, delay); queue.push(...src[v]); }
     }
     if (dead) return; await wait(1.2); ch.replaceChildren(h('button.btn', { onclick: () => { U.close('radio'); } }, script === 'burn' ? 'Sit down for a minute' : 'Put the radio down')); ch.firstChild.focus({ preventScroll: true }); fin = true;
   }
   let fin = false; G.setpieces?.dishCam?.(script === 'contact');
   const s = { el, esc: () => { if (fin) U.close('radio'); }, key: e => { if (e.code === 'Space' && !fin && !ch.children.length) { for (const r of timers) r.left = 0; return true; } },
-    close() { dead = true; if (G.survival) G.survival.ease = 1; G.setpieces?.dishCam?.(false); if (fin) { if (script === 'contact') M.signal('contact'); else M.signal('burn', chosen); } },
-    update(dt) { if (G.survival) G.survival.ease = .15; for (const r of [...timers]) if ((r.left -= dt) <= 0) r.go(); if (fly) { fly.t += dt; const k = clamp(fly.t / fly.dur); pulse.style.opacity = 1; pulse.style.left = `${(fly.dir > 0 ? k : 1 - k) * 100}%`; } } };
+    close() { dead = true; if (G.survival) G.survival.ease = 1; G.setpieces?.dishCam?.(false); if (fin) { if (script === 'contact') M.signal('contact'); else if (script === 'burn') M.signal('burn', chosen); else M.signal('call', chosen); } },
+    update(dt) { if (G.survival) G.survival.ease = .15; for (const r of [...timers]) if ((r.left -= dt) <= 0) r.go(); if (fly) { fly.t += dt; const k = clamp(fly.t / fly.dur); pulse.style.opacity = 1; pulse.style.left = `${(fly.dir > 0 ? 1 - k : k) * 100}%`; } } };
   run(); return s;
 }

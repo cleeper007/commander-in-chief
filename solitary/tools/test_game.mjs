@@ -40,17 +40,35 @@ class Bot {
   sleep(hours, nap) { const G = this.G, s = G.survival; this.go(G.missions.posOf('bed')); for (let k = 0; k < 40 && s.canSleep(); k++) this.wait(5); assert(!s.canSleep(), 'cannot sleep: ' + s.canSleep() + JSON.stringify([G.player.pos, s.seated, s.sleeping, s.dead, G.rover.driving, G.missions.state.running])); this.sleeps++; const r = s.sleep(hours ?? s.hoursUntil(7), { nap }); if (r.woke && trace) console.log('     woke', r.woke, r.hours); this.wait(6); if (s.dead) throw new Error('died asleep ' + s.dead); return r; }
   upkeep() { // what a sensible player does between objectives
     const G = this.G, s = G.survival, M = G.missions, o = M.objective(); if (M.state.idx < 4) return;
-    const busy = /storm|burn|landing/.test(o?.id ?? ''); const long = /airmail|climb|donor/.test(o?.id ?? '');
+    const busy = /storm|burn|landing|six/.test(o?.id ?? ''); const long = /airmail|climb|donor/.test(o?.id ?? '');
     if (!busy && (G.time.hour > 19.3 || G.time.hour < 5.5 || s.s.rest < 14 || (long && G.time.hour > 14.5))) this.sleep();
+    if (!/^storm/.test(o?.id ?? '') && s.st.breaches.some(x => x)) { if (!G.inventory.reach('patch')) this.craft('patch'); this.use('breach_' + s.st.breaches.findIndex(x => x)); }
     if (s.st.water < 9 && !busy && s.st.oven.left <= 0 && M.state.idx > 4) { let n = 0; while (G.inventory.total('clay') < 6 && n++ < 8) this.use('clay_0'); this.go(G.missions.posOf('rover'), 2); this.driveHome(); this.use('oven'); }
     if (s.s.integrity < 80 && G.inventory.count('patch')) G.inventory.use('patch');
     if (s.s.o2 < 35 && !s.indoors) { if (!G.inventory.use('bottle')) this.home(); }
   }
   driveHome() { const G = this.G; if (Math.hypot(G.rover.pos.x, G.rover.pos.z) > 40) { this.go(G.rover.pos, 2); G.rover.driving = true; G.events.emit('roverEnter'); this.travel({ x: 14, z: 16 }, 4.6, 2); G.rover.driving = false; this.wait(2); } }
+  /** sols 219 to 223: calls, repairs, then whatever the wall says is missing */
+  six() { const G = this.G, M = G.missions, s = G.survival, v = G.inventory, st = s.st; this.nap ??= 0;
+    const on = st.on, set = (k, x) => { if (on[k] !== x) s.toggle(k); }; // a sensible evening: heat first, then whatever the battery can carry to dawn
+    if (G.time.hour > 17.8 || G.time.hour < 6) { this.home(); set('heat', true); for (const k of ['oxygenator', 'greenhouse']) if (s.forecast().flat != null) { set(k, false); this.shed = 1; } return this.sleep(); }
+    if (this.shed) { this.shed = 0; this.home(); set('greenhouse', true); set('oxygenator', true); }
+    if ((s.s.power < 45 || s.s.warmth < 60 || s.s.condition < 60) && G.time.hour < 15) { this.home(); return this.wait(30); }
+    if (!v.made.cellpack && !v.blocked(RECIPES.find(r => r.id === 'cellpack'))) return this.craft('cellpack');
+    if (M.callReady()) { this.use('console'); assert(/^call_/.test(this.ui?.script), 'call did not open'); const k = this.ui.script; this.wait(55); M.signal('call', { call_0: 'stack', call_1: null, call_2: 'lamps', call_3: 'bread' }[k]); this.calls = (this.calls || 0) + 1; return; }
+    if (M.state.flags.tripped || !st.on.oxygenator && !st.blackout) { this.use('oxygenator'); return; }
+    const b = st.breaches.findIndex(x => x); if (b >= 0) { if (!v.reach('patch')) this.craft('patch'); return this.use('breach_' + b); }
+    const need = M.ready().filter(k => !k.ok).map(k => k.id); (this.sixlog ??= []).push(`${this.when()} need ${need} g ${st.planters.map(p => p.g.toFixed(2) + '/' + p.health.toFixed(1))} food ${s.food} water ${st.water.toFixed(0)} o2 ${st.o2.toFixed(1)} bat ${st.battery.toFixed(0)} on ${Object.keys(st.on).filter(k => st.on[k])}`);
+    if (need.includes('power')) return this.use('panel_' + st.panels.findIndex(p => !p.up));
+    const d = st.panels.findIndex(p => p.up && p.dust > .3); if (d >= 0) return this.use('panel_' + d);
+    if (need.includes('beds')) return this.craft('bunks'); const ripe = st.planters.findIndex(p => p.g >= .9); if (ripe >= 0) return this.use('planter_' + ripe);
+    if (M.state.flags.pantry === 1) return this.use('pantry'); if (M.state.flags.pantry && !M.state.cores.includes('core_0')) return this.use('core_0');
+    if (need.includes('water') && st.oven.left <= 0 && G.time.hour < 15) { let n = 0; while (v.total('clay') < 6 && n++ < 8) this.use('clay_0'); this.go(M.posOf('rover'), 2); this.driveHome(); return this.use('oven'); }
+    return this.sleep(); }
   act() { const G = this.G, M = G.missions, o = M.objective(), id = o.id, t = o.target;
     if (id === 'pressure.kits') return this.craft('patch'); if (id === 'oxygen.gasket') return this.craft('gasket');
     if (id === 'relay.mast') return this.craft('mast'); if (id === 'relay.build') return this.craft('relay'); if (id === 'pad.lamps') return this.craft('beacon');
-    if (id === 'airburst.fill') return this.wait(3); if (id === 'airmail.mule') { this.go(G.rover.pos, 2); G.rover.driving = true; G.events.emit('roverEnter'); this.wait(1); G.rover.driving = false; return; }
+    if (id === 'six.ready') return this.six(); if (id === 'airburst.fill') return this.wait(3); if (id === 'airmail.mule') { this.go(G.rover.pos, 2); G.rover.driving = true; G.events.emit('roverEnter'); this.wait(1); G.rover.driving = false; return; }
     if (id === 'storm.home') { this.driveHome(); return this.home(); }
     if (id === 'storm.shed') { this.use('console'); for (const k of ['greenhouse', 'oven', 'oxygenator']) if (G.survival.st.on[k]) G.survival.toggle(k); return this.wait(2); }
     if (id === 'storm.seam' && !G.inventory.reach('patch')) return this.craft('patch');
@@ -70,7 +88,7 @@ async function run(diff) {
   G.player.pos.x = -11; G.player.pos.z = 34; b.wait(18);
   let ok = true; try { b.play(); } catch (e) { ok = false; console.log('FAIL', diff, e.message); if (trace) console.log(e.stack); }
   console.log(b.log.join('\n')); const s = G.missions.stats();
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${diff}: ending=${b.ending?.kind} sol ${G.time.sol}, ${(b.t / 60).toFixed(0)} min of pure play, ${b.sleeps} sleeps, walked ${(s.walked / 1000).toFixed(1)} km, drove ${(s.driven / 1000).toFixed(1)} km, lowest air ${b.minO2.toFixed(0)}% ${b.minAt}, warnings ${JSON.stringify(b.warns)}`);
+  if (trace) console.log(b.sixlog?.join('\n')); console.log(`${ok ? 'PASS' : 'FAIL'} ${diff}: ending=${b.ending?.kind} sol ${G.time.sol}, ${(b.t / 60).toFixed(0)} min of pure play, ${b.sleeps} sleeps, walked ${(s.walked / 1000).toFixed(1)} km, drove ${(s.driven / 1000).toFixed(1)} km, ready ${s.ready}/5, calls ${b.calls ?? 0}, cores ${s.cores}, lowest air ${b.minO2.toFixed(0)}% ${b.minAt}, warnings ${JSON.stringify(b.warns)}`);
   return ok;
 }
 
@@ -84,6 +102,15 @@ if (opt('fuzz', false)) { // random button mashing, then check that the story ca
       G.survival.god = false; Object.assign(G.survival.s, { o2: 100, power: 100, warmth: 100, condition: 100, integrity: 100, energy: 100, water: 100 }); G.survival.st.o2 = Math.max(3, G.survival.st.o2); G.missions.state.flags.contact || (G.time.sol = Math.min(G.time.sol, 219)); G.survival.st.on.oxygenator = G.survival.st.on.heat = true; b.play(); console.log(`PASS fuzz ${r} from ${from}, ${used} random uses`); } catch (e) { fail++; console.log(`FAIL fuzz ${r} from ${from}: ${e.message}\n${e.stack.split('\n').slice(1, 4).join('\n')}`); } }
 } else {
   for (const d of opt('diff', false) ? [opt('diff')] : ['survivor', 'story', 'brutal']) if (!await run(d)) fail++;
+  // the first repair can never strand her: enough polymer on the shelf, and a way back after wasting all of it
+  try {
+    const patch = RECIPES.find(r => r.id === 'patch'), K = async () => { const G = await make(), b = new Bot(G); G.missions.newGame('brutal'); G.missions.debug.goto('pressure'); return { G, b, v: G.inventory, id: () => G.missions.objective()?.id, at: () => G.missions.objective()?.target }; };
+    { const G = await make(), v = G.inventory; G.missions.newGame('survivor'); const kits = v.reach('patch') + v.reach('polymer') * patch.makes.patch; assert(kits >= 4, `a new game starts with material for ${kits} patch kits, needs 1 for the glove and 3 for the walls`); }
+    { const k = await K(); assert(k.id() === 'pressure.kits', 'starts at kits, not ' + k.id()); k.v.store.polymer = k.v.pack.polymer = 0; k.v.pack.patch = k.v.store.patch = 0; k.G.missions.update(.3);
+      assert(k.at() === 'mast' && /mast/.test(k.G.missions.objective().text), 'with nothing left the objective must point at the mast'); assert(k.b.item('mast').enabled() && k.b.item('mast').label, 'the mast can be cut');
+      for (let n = 0; n < 9 && k.id() === 'pressure.kits'; n++) k.b.craft('patch'); for (let i = 0; i < 3; i++) k.b.use('breach_' + i); k.b.wait(1); assert(k.G.missions.current().id !== 'pressure', 'pressure finishes from an empty shelf'); }
+    console.log('PASS cannot get stuck on patch kits, stocked shelf or empty');
+  } catch (e) { fail++; console.log('FAIL patch kits:', e.message, e.stack.split('\n')[2]); }
   // every mission can be reached and settled on its own, and survives a save round trip
   const G = await make(); for (const m of G.missions.list) { G.missions.newGame('survivor'); G.missions.debug.goto(m.id); assert(G.missions.objective(), 'objective ' + m.id); const a = JSON.stringify(G.missions.save()); G.survival.checkpoint('test'); G.missions.debug.complete(); assert(G.survival.rewind(-1), 'rewind'); assert(JSON.stringify(G.missions.save()) === a, 'save round trip ' + m.id); }
   console.log(`PASS goto, complete and rewind on ${G.missions.list.length} missions, ${G.missions.debug.list().length} steps`);

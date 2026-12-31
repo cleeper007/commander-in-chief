@@ -1,7 +1,7 @@
 // Suit, body and station simulation, storms, sleep, checkpoints and saving.
 // No DOM and no three.js imports: tools/test_game.mjs runs this in plain Node.
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const KEY = 'solitary.save', VERSION = 2;
+const KEY = 'solitary.save', VERSION = 3;
 
 export const DIFF = {
   story:    { name: 'Story',    drain: 0.6,  solar: 1.2,  note: 'Slower gauges. The burn waits for you.' },
@@ -29,7 +29,7 @@ const newStation = () => ({
   // up: on its frame. dust: 0 clean .. 1 buried
   panels: [[1, .25], [0, .8], [0, .7], [1, .45], [0, .8], [1, .6], [0, .9], [0, .75]].map(([up, dust]) => ({ up, dust })),
   planters: Array.from({ length: 6 }, () => ({ g: 0, health: 1 })),
-  oven: { bags: 0, left: 0 },
+  oven: { bags: 0, left: 0 }, bunks: false, perk: {}, greens: 0,
 });
 
 export function indoorsAt(x, z) {
@@ -48,6 +48,7 @@ export function temperature(hour, dust = 0) { // deg C, ground-level air
 export async function createSurvival(G) {
   const emit = (n, d) => G.events.emit(n, d);
   const flags = {}; // warning hysteresis
+  const asleepNow = () => S.sleeping;
   let autosave = 0, hypoxia = 0, wasIn = null, stormWarned = 0;
 
   const S = {
@@ -64,12 +65,14 @@ export async function createSurvival(G) {
     solarKW(hour = G.time.hour, dust = G.env?.dust ?? 0) {
       const el = Math.sin(Math.PI * (hour - 6) / 12); if (el <= 0) return 0;
       const f = S.st.panels.reduce((a, p) => a + S.panelEff(p), 0);
-      return f * RATE.panelKW * Math.pow(el, 0.85) * (1 - 0.94 * Math.min(1, dust * 1.05)) * S.diff.solar;
+      return f * RATE.panelKW * (S.st.perk?.solar ? 1.1 : 1) * Math.pow(el, 0.85) * (1 - 0.94 * Math.min(1, dust * 1.05)) * S.diff.solar;
     },
-    loadKW() { const o = S.st.on, L = RATE.load; let k = L.base; if (S.st.blackout) return 0; if (o.heat) k += L.heat; if (S.oxyRunning()) k += L.oxygenator; if (o.greenhouse) k += L.greenhouse; if (S.st.oven.left > 0 && o.oven) k += L.oven; return k; },
+    loadKW() { const o = S.st.on, L = RATE.load; let k = L.base; if (S.st.blackout) return 0; if (o.heat) k += L.heat; if (S.oxyRunning()) k += L.oxygenator; if (o.greenhouse) k += L.greenhouse * (S.st.perk?.lamps ? 2 : 1); if (S.st.oven.left > 0 && o.oven) k += L.oven; return k; },
     oxyRunning() { const st = S.st; return !!(st.oxygenatorOk && st.on.oxygenator && !st.blackout && st.o2 < st.o2Cap - 0.01); },
     /** expected harvest for a whole sol at the current field state, kWh */
     solarPerSol(dust = G.env?.dust ?? 0) { let e = 0; for (let h = 6; h < 18; h += 0.5) e += S.solarKW(h + 0.25, dust) * 0.5; return e; },
+    /** one clean panel's harvest over a sol, kWh */
+    panelPeak() { let e = 0; for (let h = 6; h < 18; h += 0.5) e += Math.pow(Math.sin(Math.PI * (h + 0.25 - 6) / 12), 0.85) * 0.5; return e * RATE.panelKW * S.diff.solar * (S.st.perk?.solar ? 1.1 : 1); },
     loadPerSol() { return S.loadKW() * 24; },
     solsOf(kind) { const st = S.st; return { water: st.water / 2.4, food: S.food, o2: st.o2 / 0.84 }[kind]; },
     minutesOfAir() { return S.s.o2 / Math.max(1, S.o2Rate) * 50 / 60; },
@@ -85,7 +88,7 @@ export async function createSurvival(G) {
       if (st.battery <= 0.02 && outKW > inKW && !st.blackout) { st.blackout = true; emit('blackout', true); S.warn('blackout', 'Station power is out. Nothing runs until the battery sees some sun.', 3); }
       if (st.blackout && st.battery > 1.5) { st.blackout = false; emit('blackout', false); emit('toast', { text: 'Station power is back.' }); }
       const live = !st.blackout;
-      if (S.oxyRunning()) { const m = RATE.o2make * h; st.o2 = Math.min(st.o2Cap, st.o2 + m); S.stats.o2 += m; }
+      if (S.oxyRunning()) { const m = RATE.o2make * (st.perk?.stack ? 1.333 : 1) * h; st.o2 = Math.min(st.o2Cap, st.o2 + m); S.stats.o2 += m; }
       const open = st.breaches.reduce((a, b) => a + b, 0);
       st.o2 = Math.max(0, st.o2 - open * 0.03 * h * S.diff.drain);
       st.pressure = open ? Math.max(0.7, st.pressure - open * 5 * h) : live ? Math.min(40, st.pressure + 14 * h) : Math.max(8, st.pressure - 0.8 * h);
@@ -100,8 +103,8 @@ export async function createSurvival(G) {
       for (const p of st.planters) if (p.g > 0) {
         planted++;
         const ok = live && st.on.greenhouse && st.water > 0.2 && st.pressure > 12;
-        if (ok) { p.g = Math.min(1, p.g + 0.085 * h / 24); p.health = Math.min(1, p.health + 0.5 * h / 24); }
-        else p.health = Math.max(0.15, p.health - 0.35 * h / 24);
+        if (ok) { p.g = Math.min(1, p.g + 0.115 * (st.perk?.lamps ? 2 : 1) * h / 24); p.health = Math.min(1, p.health + 0.5 * h / 24); }
+        else { p.health = Math.max(0.15, p.health - 0.35 * h / 24); if (p.health < 0.7) { p.g = Math.max(0.08, p.g - 0.14 * h / 24); if (!asleepNow() && p.health < 0.66) emit('wilt'); } }
       }
       st.water = Math.max(0, st.water - planted * RATE.waterPlant * h / 24);
     },

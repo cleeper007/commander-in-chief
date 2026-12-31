@@ -21,11 +21,10 @@ function weaveTexture(n = 128, threads = 16) { // tangent-space normal (rg) + sh
 }
 
 export function upgradeSuit(root, { quality = 'high', aniso = 8 } = {}) {
-  const mats = {}, meshes = {}, weave = weaveTexture(), uDust = { value: 0 }; weave.anisotropy = aniso;
+  const uRest = { value: new THREE.Vector2(1, 0) }, mats = {}, meshes = {}, weave = weaveTexture(), uDust = { value: 0 }; weave.anisotropy = aniso;
   root.traverse(o => {
     if (!o.isMesh) return; const m = o.material, n = m.name; meshes[o.name] = o; o.frustumCulled = false;
     const small = /^(status_|lamp|wrist_screen|visor|head_inner)/.test(n); o.castShadow = !small || n === 'head_inner'; o.receiveShadow = !/^(status_|lamp|wrist_screen|visor)/.test(n);
-    if (/_lod1$/.test(o.name)) o.visible = false;
     if (mats[n]) { o.material = mats[n]; return; }
     for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) if (m[k]) m[k].anisotropy = aniso;
     mats[n] = m;
@@ -46,25 +45,39 @@ export function upgradeSuit(root, { quality = 'high', aniso = 8 } = {}) {
       // cheap cloth fuzz: grazing light catches loose fibres
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { float f = pow(1.-saturate(dot(normal, normalize(vViewPosition))), 3.5); reflectedLight.indirectDiffuse += f*.35*cloth_*irradiance*BRDF_Lambert(diffuseColor.rgb+.12); }`);
-    s.fragmentShader = s.fragmentShader.replace(/WEAVE/g, (+(body.userData.weave ?? 100)).toFixed(1));
+    s.fragmentShader = s.fragmentShader.replace(/WEAVE/g, (+(body.userData.weave ?? 128)).toFixed(1));
   };
   hard.onBeforeCompile = s => { s.uniforms.uDust = uDust; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDust;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + dustChunk); };
+  body.customProgramCacheKey = () => 'suit-body'; hard.customProgramCacheKey = () => 'suit-hard';
   hard.envMapIntensity = 1.0; body.envMapIntensity = 1.0;
 
-  // bubble: neutral polycarbonate with a vapour-gold band that thickens towards the brow
-  const old = mats.visor, v = new THREE.MeshStandardMaterial({ name: 'visor', color: 0x0d0a07, roughness: .045, metalness: 0, transparent: true, opacity: 1, premultipliedAlpha: true, depthWrite: false, envMapIntensity: 1.6 });
+  // bubble: smoked polycarbonate with a vapour-gold coat that thickens towards the brow; the reflection is added on top of
+  // the see-through part (premultiplied), so the glass stays glossy while the head behind it stays faint.
+  const old = mats.visor, v = new THREE.MeshStandardMaterial({ name: 'visor', color: 0x070605, roughness: .035, metalness: 0, transparent: true, opacity: 1, premultipliedAlpha: true, depthWrite: false, envMapIntensity: 1.35 });
   v.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+    s.uniforms.uRest = uRest;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH; uniform vec2 uRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vH = position.y*uRest.x+uRest.y;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-        float gold = smoothstep(1.66, 1.84, vRest.y); material.specularColor = mix(vec3(.10,.085,.065), vec3(.62,.40,.15), gold); material.specularF90 = 1.;`)
+        float gold = smoothstep(1.66, 1.80, vH), fr_ = pow(1.-saturate(dot(normal, normalize(vViewPosition))), 3.);
+        material.specularColor = mix(mix(vec3(.13,.105,.075), vec3(.60,.37,.14), gold), vec3(.85,.72,.55), fr_*.6); material.specularF90 = 1.;`)
       .replace('#include <opaque_fragment>', `
-        float fr = pow(1.-saturate(dot(normal, normalize(vViewPosition))), 2.2); float a = mix(mix(.50,.80,gold), .95, fr);
+        float a = mix(mix(.62,.90,gold), .97, fr_);
         gl_FragColor = vec4(totalSpecular + totalDiffuse*a, a);`)
       .replace('#include <premultiplied_alpha_fragment>', '');
   };
+  v.customProgramCacheKey = () => 'suit-visor';
   if (old) root.traverse(o => { if (o.isMesh && o.material === old) { o.material = v; o.renderOrder = 5; } }); mats.visor = v;
 
+  // LOD1 casts every shadow (12k triangles instead of 60k per cascade) and is skipped in the colour passes.
+  const show = { full: true }, full = Infinity;
+  for (const n of ['body', 'hard']) {
+    const hi = meshes[n], lo = meshes[n + '_lod1']; if (!hi || !lo) continue;
+    hi.castShadow = false; lo.castShadow = true; lo.receiveShadow = true; hi.visible = true; lo.visible = true;
+    lo.onBeforeRender = () => lo.geometry.setDrawRange(0, show.full ? 0 : full); lo.onBeforeShadow = () => lo.geometry.setDrawRange(0, full); lo.onAfterRender = () => lo.geometry.setDrawRange(0, full);
+  }
+
+  root.traverse(o => { if (o.isSkinnedMesh && o.material === v) { const g = o.geometry; g.computeBoundingBox(); const b = g.boundingBox; uRest.value.set((1.912 - 1.590) / (b.max.y - b.min.y), 1.590 - b.min.y * (1.912 - 1.590) / (b.max.y - b.min.y)); } });
   const LIME = new THREE.Color(0xd7e04a), AMBER = new THREE.Color(0xff9a2e), RED = new THREE.Color(0xff3a22);
   for (let i = 0; i < 5; i++) if (mats['status_' + i]) mats['status_' + i].emissive.copy(LIME);
   const api = {
@@ -76,7 +89,7 @@ export function upgradeSuit(root, { quality = 'high', aniso = 8 } = {}) {
     setLamps(k) { if (mats.lamp) mats.lamp.emissiveIntensity = .15 + 14 * k; },
     setScreen(tex, k = 1.2) { const m = mats.wrist_screen; if (!m) return; if (tex) { m.emissiveMap = tex; m.needsUpdate = true; } m.emissiveIntensity = k; },
     setDust(k) { uDust.value = k; },
-    lod(on) { for (const n of ['body', 'hard']) { if (meshes[n + '_lod1']) { meshes[n + '_lod1'].visible = on; meshes[n].visible = !on; } } },
+    lod(on) { show.full = !on; for (const n of ['body', 'hard']) if (meshes[n + '_lod1']) meshes[n].visible = !on; },
   };
   api.setOxygen(1); api.setLamps(0); api.setScreen(null); return api;
 }

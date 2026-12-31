@@ -174,32 +174,32 @@ const H = {
 const ch = k => H[k][0];
 /** each mood: bpm, bars-worth of beats, build(k = cycle index, R) -> {len beats, ev:[inst, beat, midi, len, vel, pan]}, gap seconds, gains */
 export const MOODS = {
-  title: { bpm: 58, gap: [5, 8], vol: 1, wet: .42, build(k) {
+  title: { bpm: 58, gap: [5, 8], vol: 0.7, wet: .42, build(k) {
     const ev = [], prog = ['home', 'cs', 'bm', 'g', 'fs', 'glyd', 'em', 'asus', 'g', 'fs', 'em', 'bm', 'asus', 'a', 'home', 'home'];
     prog.forEach((c, i) => { const v = ch(c); v.slice(1).forEach((m, j) => ev.push(['strings', 8 + i * 3, m - (j > 1 ? 0 : 0), 3.6, .22 + .05 * Math.sin(i / 16 * Math.PI), (j - 1.5) * .3])); ev.push(['strings', 8 + i * 3, v[0], 3.6, .30, 0]); if (i % 2 === 0) ev.push(['piano', 8 + i * 3, v[0], 6, .34, -.2]); ev.push(['piano', 9 + i * 3, v[2], 3, .20, -.12], ['piano', 10 + i * 3, v[3] ?? v[2], 3, .17, .1]); });
     THEME.forEach((p, i) => p.forEach(([b, m, l, v]) => ev.push(['piano', 8 + i * 12 + b, m + 12, l, v, .08])));
     if (k % 2) THEME.forEach((p, i) => p.forEach(([b, m, l, v]) => l >= 1.5 && ev.push(['strings', 8 + i * 12 + b, m, l + .6, v * .40, -.35])));
     ev.push(['bell', 0, 81, 4, .12, .4], ['bell', 4, 76, 4, .10, -.4]); return { len: 62, ev }; } },
-  calm: { bpm: 50, gap: [38, 80], vol: .8, wet: .5, build(k, R) {
+  calm: { bpm: 50, gap: [38, 80], vol: 1.2, wet: .5, build(k, R) {
     const ev = [], pr = [['home', 'g', 'bm', 'asus'], ['g', 'home', 'em', 'bm'], ['bm', 'glyd', 'home', 'fs']][k % 3], p = THEME[[0, 2, 1, 3][k % 4]];
     pr.forEach((c, i) => { const v = ch(c); ev.push(['strings', i * 6, v[1], 7, .17, -.3], ['strings', i * 6, v[2], 7, .15, .3], ['strings', i * 6 + 2, v[4] ?? v[3], 5, .10, .1], ['piano', i * 6, v[0], 6, .26, -.15]); });
     p.forEach(([b, m, l, v]) => ev.push(['piano', 3 + b * 1.25, m + 12, l, v * .74, .1])); if (R.n() < .6) ev.push(['bell', 19, 81 + [0, 2, -5][k % 3], 4, .08, .5]); return { len: 28, ev }; } },
-  work: { bpm: 74, gap: [16, 34], vol: .72, wet: .3, build(k, R) {
+  work: { bpm: 74, gap: [16, 34], vol: 1.25, wet: .3, build(k, R) {
     const ev = [], pr = [['home', 'glyd', 'bm', 'em'], ['g', 'fs', 'em', 'asus'], ['bm', 'g', 'home', 'cs']][k % 3], pat = [0, 2, 1, 3, 2, 4, 1, 3];
     for (let r = 0; r < 2; r++) pr.forEach((c, i) => { const v = ch(c).slice(1).concat(ch(c)[1] + 12), b0 = (r * 4 + i) * 4; for (let e = 0; e < 8; e++) if (R.n() < .88) ev.push(['pluck', b0 + e / 2, v[pat[e] % v.length] + (e === 5 ? 12 : 0), 1, (.30 + (e % 4 === 0 ? .12 : 0)) * smooth(-1, 6, b0) * (1 - .6 * smooth(26, 32, b0 + e / 2)), Math.sin(b0 + e) * .4]); ev.push(['strings', b0, ch(c)[0] + 12, 4.4, .16, 0], ['strings', b0, v[1], 4.4, .11, .3]); if (r && i % 2 === 0) THEME[(k + i) % 4].slice(0, 3).forEach(([b, m, l, vv]) => ev.push(['piano', b0 + b, m + 12, l, vv * .55, .15])); });
     return { len: 34, ev }; } },
-  night: { bpm: 44, gap: [30, 70], vol: .8, wet: .6, build(k, R) {
+  night: { bpm: 44, gap: [30, 70], vol: 1.25, wet: .6, build(k, R) {
     const ev = [], pr = [['bm', 'g', 'em', 'fm'], ['em', 'bm', 'glyd', 'bm']][k % 2]; pr.forEach((c, i) => { const v = ch(c); ev.push(['strings', i * 6, v[0] + 12, 7, .16, -.2], ['strings', i * 6 + 1, v[2], 6, .11, .35], ['piano', i * 6, v[0] + 12, 6, .24, -.1], ['piano', i * 6 + 3, v[3], 4, .20, .12]); ev.push(['bell', i * 6 + 2 + (i & 1), v[2] + 24, 4, .11, (i & 1 ? .6 : -.6)]); if (R.n() < .7) ev.push(['bell', i * 6 + 4.5, v[3] + 24, 4, .08, .3]); });
     [[1, 66], [4, 64], [7, 62], [9, 59], [16, 64], [19, 61], [21, 59]].forEach(([b, m]) => ev.push(['piano', b, m + 12, 3, .30, .1])); return { len: 28, ev }; } },
-  tension: { bpm: 66, gap: [1, 4], vol: .72, wet: .4, build(k, R) {
+  tension: { bpm: 66, gap: [1, 4], vol: 1.25, wet: .4, build(k, R) {
     const ev = []; [[38, 57, 62, 63], [38, 58, 62, 65], [37, 56, 61, 64], [38, 57, 60, 63]].forEach((v, i) => { v.forEach((m, j) => ev.push(['strings', i * 8, m, 9, j ? .13 : .24, (j - 1.5) * .35])); for (let b = 0; b < 8; b++) { ev.push(['pluck', i * 8 + b, 50 - (b % 4 === 3 ? 0 : 5), 1, b % 4 === 0 ? .30 : .16, -.1]); if (b % 2) ev.push(['pluck', i * 8 + b + .5, 45, 1, .12, .2]); } });
     THEME[k % 2].slice(0, 3).forEach(([b, m, l, v]) => ev.push(['piano', 10 + b * 1.5, m + (b === 2 ? -1 : 0), l, v * .6, .2])); ev.push(['bell', 25, 75, 4, .07, -.5]); return { len: 32, ev }; } },
-  storm: { bpm: 60, gap: [2, 5], vol: .8, wet: .45, build(k, R) {
+  storm: { bpm: 60, gap: [2, 5], vol: 1.05, wet: .45, build(k, R) {
     const ev = []; [[26, 38, 45, 51], [26, 38, 46, 53], [25, 37, 44, 52], [26, 38, 45, 50]].forEach((v, i) => { v.forEach((m, j) => ev.push(['strings', i * 8, Math.max(m + 12, 36), 9.5, j < 2 ? .30 : .16, (j - 1.5) * .3])); for (const b of [0, 1.5, 4, 5.5]) ev.push(['piano', i * 8 + b, 38 - (i === 2 ? 1 : 0), 3, b % 4 ? .22 : .38, 0]); }); [[17, 62], [19, 60], [21, 57]].forEach(([b, m]) => ev.push(['strings', b, m, 2.4, .16, .3])); return { len: 32, ev }; } },
-  hope: { bpm: 63, gap: [14, 30], vol: .95, wet: .42, build(k, R) {
+  hope: { bpm: 63, gap: [14, 30], vol: 0.74, wet: .42, build(k, R) {
     const ev = [], pr = ['g', 'home', 'em', 'bm', 'g', 'fs', 'asus', 'a']; pr.forEach((c, i) => { const v = ch(c); v.forEach((m, j) => ev.push(['strings', i * 6, m + (j === 0 ? 12 : 0), 6.8, .16 + .11 * i / 8, (j - 2) * .28])); for (let e = 0; e < 6; e++) ev.push(['pluck', i * 6 + e, v[1 + (e * 2) % (v.length - 1)] + 12, 1, .15 + .05 * i / 8, Math.sin(e * 2) * .5]); ev.push(['piano', i * 6, v[0], 5, .32, -.1]); });
     [THEME[0], THEME[1], THEME[2], THEME[3]].forEach((p, i) => p.forEach(([b, m, l, v]) => { ev.push(['piano', i * 12 + b, m + 12, l, v, .05]); if (i > 1) ev.push(['strings', i * 12 + b, m + 12, l + .5, v * .32, .3]); })); ev.push(['bell', 47, 86, 4, .12, .4], ['bell', 48, 81, 4, .1, -.3]); return { len: 52, ev }; } },
-  finale: { bpm: 66, gap: [6, 9], vol: 1.05, wet: .42, build(k, R) {
+  finale: { bpm: 66, gap: [6, 9], vol: 0.74, wet: .42, build(k, R) {
     const ev = [], pr = ['home', 'cs', 'bm', 'g', 'fs', 'g', 'em', 'asus', 'g', 'a', 'bm', 'em', 'g', 'a', 'home', 'home'];
     for (let r = 0; r < 3; r++) pr.forEach((c, i) => { const v = ch(c), b0 = r * 48 + i * 3, g = .13 + r * .06 + .04 * Math.sin(i / 16 * Math.PI); if (r > 0 || i > 3) v.forEach((m, j) => { ev.push(['strings', b0, m + (j === 0 && r < 2 ? 12 : 0), 3.7, g * (j ? 1 : 1.3), (j - 2) * .3]); }); if (r === 2) ev.push(['strings', b0, v[3] + 12, 3.7, g * .6, .5]); ev.push(['piano', b0, v[0], 4, .28 + r * .06, -.15]); for (const e of r > 0 ? [.5, 1, 1.5, 2, 2.5] : [1, 2]) ev.push([r > 0 ? 'pluck' : 'piano', b0 + e, v[1 + (e * 2 | 0) % (v.length - 1)] + (r > 1 ? 12 : 0), 1.5, r > 0 ? .20 : .17, Math.sin(e * 5) * .45]); });
     for (let r = 0; r < 3; r++) THEME.forEach((p, i) => p.forEach(([b, m, l, v]) => { ev.push(['piano', r * 48 + i * 12 + b, m + 12, l, v * (.85 + r * .1), .05]); if (r > 0) ev.push(['strings', r * 48 + i * 12 + b, m + (r > 1 ? 12 : 0), l + .5, v * (.26 + r * .10), -.2]); if (r > 1 && l > 1.4) ev.push(['bell', r * 48 + i * 12 + b, m + 24, 3, .12, .4]); }));
@@ -215,7 +215,7 @@ const MIX = {
   radio_beep: ['radio', .5, 0], radio_burst: ['radio', .5, .05], radio_lock: ['radio', .7, 0], transmission: ['radio', .6, 0],
   sonic_boom: ['air', 1.4, .02], airburst: ['boom', 1.15, 0], impact: ['boom', .8, .1], meteor_entry: ['boom', .5, 0], thunder: ['boom', .6, .1], rover_start: ['air', .7, 0], rover_stop: ['air', .7, 0], rover_bump: ['body', .5, .12], heartbeat: ['suit', .5, 0], gasp: ['suit', .55, .04], cough: ['suit', .5, .04], wake: ['suit', .55, 0], grain_hit: ['suit', .2, .2],
 };
-const LMIX = { drill: ['body', .42], weld: ['air', .55], steam: ['air', .5], vent: ['air', .6], pump: ['air', .55], radio_static: ['radio', .34], radio_tone: ['radio', .5], dish_motor: ['body', .3], retro: ['boom', 1.1], alarm: ['ui', .3], greenhouse: ['air', .35], oxygenator: ['air', .4], rover_whine: ['body', .16], rover_ground: ['body', .5], wind_low: ['wind', 1], wind_mid: ['wind', 1], wind_edge: ['wind', 1], storm: ['wind', 1], sandhiss: ['wind', 1], helmet_hits: ['suit', 1], fan: ['suit', 1], room: ['air', 1] };
+const LMIX = { drill: ['body', .42], weld: ['air', .55], steam: ['air', .5], vent: ['air', .6], pump: ['air', .55], radio_static: ['radio', .34], radio_tone: ['radio', .5], dish_motor: ['body', .3], retro: ['boom', .62], alarm: ['ui', .3], greenhouse: ['air', .35], oxygenator: ['air', .4], rover_whine: ['body', .16], rover_ground: ['body', .5], wind_low: ['wind', 1], wind_mid: ['wind', 1], wind_edge: ['wind', 1], storm: ['wind', 1], sandhiss: ['wind', 1], helmet_hits: ['suit', 1], fan: ['suit', 1], room: ['air', 1] };
 const ALIAS = { step: 'step_sand', land_hard: 'land', dig: 'plant', scrape: 'clean', whoosh: 'rustle', beep: 'click', select: 'click', success: 'objective', warn: 'alarm_low', warning: 'alarm_low', craft: 'place', water: 'water_pour', drink: 'eat', boom: 'sonic_boom', save: 'log', page: 'click', tick: 'hover' };
 
 export function renderKey(key) { const [k, n, v] = key.split('|'); const R = new Rng((k.charCodeAt(0) * 31 + n.length * 17 + n.charCodeAt(0) * 7 + n.charCodeAt(n.length - 1)) * 13 + +v * 101 + 1); return k === 's' ? SHOTS[n][1](R) : k === 'l' ? LOOPS[n](R) : INST[n].fn(+v, R); }
@@ -331,10 +331,10 @@ export async function createAudio(G, { ctx: given = null } = {}) {
     if (paused) return;
     // wind. Six millibar moves little, so it is mostly felt low in the suit, with a thin edge tone at the neck ring
     gust += ((w - 3) / 9 - gust) * (1 - Math.exp(-dt * 1.6)); const gu = clamp(gust, .05, 3), hab = inn ? .28 : 1, dv = G.fx?.devilProximity ?? 0;
-    bed('wind_low', hab * (.10 + .20 * Math.pow(gu, 1.2) + dv * .3) * (1 - .3 * dust), .85 + .22 * Math.min(gu, 2)); bed('wind_mid', hab * (.03 + .13 * Math.pow(gu, 1.6) + dv * .3), .8 + .35 * Math.min(gu, 2)); bed('wind_edge', hab * (inn ? .3 : 1) * .10 * smooth(.3, 1.6, gu), .8 + .28 * Math.min(gu, 2));
-    bed('storm', smooth(.15, .95, dust) * (inn ? .30 : .85) * (.75 + .22 * gu), .8 + .16 * Math.min(gu, 2.4)); bed('sandhiss', inn ? 0 : smooth(.12, .9, dust) * .34 * (.5 + .4 * gu) + dv * .25 + .03 * smooth(.6, 1.4, gu), 1); bed('helmet_hits', inn || pl?.seated ? 0 : smooth(.25, .9, dust) * .20 + dv * .2, 1);
+    bed('wind_low', hab * (.055 + .13 * Math.pow(gu, 1.2) + dv * .3) * (1 - .3 * dust), .85 + .22 * Math.min(gu, 2)); bed('wind_mid', hab * (.02 + .09 * Math.pow(gu, 1.6) + dv * .3), .8 + .35 * Math.min(gu, 2)); bed('wind_edge', hab * (inn ? .3 : 1) * .10 * smooth(.3, 1.6, gu), .8 + .28 * Math.min(gu, 2));
+    bed('storm', smooth(.15, .95, dust) * (inn ? .20 : .46) * (.75 + .22 * gu), .8 + .16 * Math.min(gu, 2.4)); bed('sandhiss', inn ? 0 : smooth(.12, .9, dust) * .24 * (.5 + .4 * gu) + dv * .25 + .03 * smooth(.6, 1.4, gu), 1); bed('helmet_hits', inn || pl?.seated ? 0 : smooth(.25, .9, dust) * .15 + dv * .2, 1);
     // suit
-    const useSuit = title ? 0 : 1; bed('fan', useSuit * (s && s.power <= 0 ? 0 : .055), 1); bed('room', inn * (G.survival?.st?.blackout ? .02 : .16) * lerp(.4, 1, prS), 1);
+    const useSuit = title ? 0 : 1; bed('fan', useSuit * (s && s.power <= 0 ? 0 : .034), 1); bed('room', inn * (G.survival?.st?.blackout ? .012 : .10) * lerp(.4, 1, prS), 1);
     const o2 = P.o2 ?? (s ? s.o2 / 100 : 1), ex = P.exertion ?? pl?.exertion ?? 0; exS += (ex - exS) * (1 - Math.exp(-dt * (ex > exS ? .45 : .16))); const crit = P.critical ?? (s ? Math.min(s.o2, s.power + 4, s.warmth + 2) < 12 : false), low = smooth(.25, .04, o2), need = clamp(Math.max(exS, low * .9)), dead = pl?.dead || G.survival?.dead;
     if (useSuit && !dead) {
       br.t -= dt; if (br.t <= 0) { // breathe: two buffers per cycle, tempo and effort from the body

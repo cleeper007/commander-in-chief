@@ -101,16 +101,31 @@ def sd_waistring(x, y, z):          # composite waist bearing, graphite
     d = min(d, smax(max(s - .0045, -s - .012), abs(z - 1.122) - .0065, .003))
     return d
 @njit(**J)
-def sd_head(x, y, z):               # comm cap: snug hood, ear cups, chin strap, boom mic
-    ax = abs(x); q = superell(sqrt((x / .076)**2 + ((y + .004) / .096)**2), (z - 1.728) / .112, 1., 1., 2.1) * .085
-    d = smin(q, caps(ax, y, z, 0., -.040, 1.665, .018, -.044, 1.660, .030, .026), .03)      # jaw
-    d = smin(d, caps(x, y, z, 0., .012, 1.655, 0., .012, 1.58, .055, .066), .03)             # neck
-    d = min(d, smax(q - .0035, -(y + .062 - .35 * (z - 1.73)), .004)) if z > 1.66 else d
-    h = ax - .074; r = sqrt((y - .004)**2 + (z - 1.715)**2); d = min(d, cyl(h, r, .012, .030, .006))
-    d = min(d, caps(x, y, z, -.080, -.012, 1.700, -.040, -.098, 1.672, .0035, .0030)); d = min(d, caps(x, y, z, -.040, -.098, 1.672, -.018, -.106, 1.671, .0065, .0065))
-    # brow / nose suggestion under the hood opening
-    d = smin(d, caps(x, y, z, 0., -.092, 1.728, 0., -.104, 1.704, .009, .012), .012)
-    return d
+def sd_hliner(x, y, z):             # padded inside of the helmet shell
+    b = sd_bubble(x, y, z); dy, dz = y - HC[1], z - HC[2]; pl = dy * VN[1] + dz * VN[2]; edge = pl - .004 - .040 * ss(.02, .15, -dz)
+    q = 1.5 * atan2(x, -dy + 1e-9)
+    d = smax(abs(b + .0045) - .0025, edge, .002); return max(d, 1.590 - z)
+@njit(**J)
+def sd_head(x, y, z):               # comm cap, balaclava and the plain planes of a face in shadow
+    ax = abs(x)
+    q = (sqrt((x / .0765)**2 + ((y - .004) / .0955)**2 + ((z - 1.752) / .0870)**2) - 1.) * .078            # cranium
+    d = smin(q, (sqrt((x / .0615)**2 + ((y + .030) / .0640)**2 + ((z - 1.700) / .0800)**2) - 1.) * .058, .030)   # face block
+    d = smin(d, caps(ax, y, z, .044, -.012, 1.676, .014, -.070, 1.650, .020, .017), .028)                 # jaw to chin
+    d = smin(d, caps(ax, y, z, .034, -.066, 1.708, .026, -.072, 1.690, .017, .012), .020)                 # cheeks
+    d = smin(d, caps(ax, y, z, .012, -.090, 1.748, .044, -.072, 1.746, .0075, .0065), .014)               # brow
+    d = smax(d, -caps(ax, y, z, .026, -.100, 1.732, .034, -.094, 1.732, .0125, .0110), .012)              # sockets
+    d = smin(d, sqrt((ax - .030)**2 + (y + .073)**2 + (z - 1.731)**2) - .0125, .003)                      # lids
+    d = smin(d, caps(x, y, z, 0., -.090, 1.738, 0., -.108, 1.706, .0052, .0075), .010); d = smin(d, caps(ax, y, z, .004, -.099, 1.703, .009, -.094, 1.703, .006, .005), .006)
+    d = smin(d, caps(ax, y, z, 0., -.0955, 1.6835, .017, -.0885, 1.6825, .0060, .0035), .006); d = smin(d, caps(ax, y, z, 0., -.0935, 1.6745, .013, -.0880, 1.6755, .0062, .0040), .006)
+    neck = caps(x, y, z, 0., .018, 1.665, 0., .012, 1.57, .054, .062); d = smin(d, neck, .025)
+    o = head_open(x, y, z); hood = smax(d - .0042, -o, .003); d = min(d, hood)
+    h = ax - .078; r = sqrt((y - .008)**2 + (z - 1.722)**2); d = min(d, cyl(h, r, .011, .031, .006)); d = max(d, -max(abs(r - .021) - .0012, .0855 - ax))
+    d = min(d, max(d - .003, max(abs(x) - .011, .0 - (z - 1.77))))                                         # crown seam band
+    m = caps(x, y, z, -.084, -.014, 1.706, -.066, -.070, 1.676, .0032, .0028); m = min(m, caps(x, y, z, -.066, -.070, 1.676, -.026, -.112, 1.672, .0028, .0028)); m = min(m, caps(x, y, z, -.030, -.111, 1.6725, -.020, -.116, 1.6725, .0062, .0062))
+    return min(d, m)
+@njit(**J)
+def head_open(x, y, z):             # <0 inside the hood's face opening
+    return max(sqrt((x / .0530)**2 + ((z - 1.706) / .0600)**2) * .055 - .055, y + .030)
 
 # ---------------------------------------------------------------- backpack
 @njit(**J)
@@ -305,55 +320,81 @@ def boot_plan(x, y):
     e = superell(x - cx, 0., w, 1., 2.); yy = max(-.238 - y, y - .120)
     return smax(abs(x - cx) - w, yy, .02)
 @njit(**J)
-def sd_boot(x, y, z):
+def boot_lift(y): return .55 * max(-y - .165, 0.)**1.35 + .25 * max(y - .085, 0.)**1.4      # toe spring and heel bevel
+@njit(**J)
+def boot_shell(x, y, z):                                       # upper without soles and overlays
     pl = boot_plan(x, y); top = knots(y, BTY, BT); cx = .089 + knots(y, BY, BX); w = knots(y, BY, BW)
-    # upper: section shrinks toward the top
-    lx = (x - cx) / w; crown = top - .045 * abs(lx)**2.4 * ss(.0, .06, top)
-    up = smax(pl + .0045 + .10 * max(z - .05, 0.), z - crown, .035)
-    # shaft
-    ay = .036 - .062 * (z - .104) * .55; r = sqrt((x - .089)**2 + ((y - ay - .004) * .94)**2)
-    R = .0655 + .010 * ss(.13, .25, z) + .004 * exp(-((z - .105) / .03)**2)
-    sh = smax(r - R, -(z - .05), .02)
-    d = smin(up, sh, .045)
-    # collar
+    lx = (x - cx) / w; crown = top - .040 * min(abs(lx), 1.3)**2.3 * ss(.0, .06, top)
+    up = smax(pl + .006 + .10 * max(z - .05, 0.), z - crown, .038)
+    ay = .036 - .034 * (z - .104); r = sqrt((x - .089)**2 + ((y - ay - .004) * .94)**2)
+    R = .0645 + .0095 * ss(.13, .25, z) + .003 * exp(-((z - .105) / .03)**2)
+    # ankle bellows: four soft pleats, deepest at the front and back where the joint folds
+    fb = .55 + .45 * abs(y - ay) / max(r, .02); q = (z - .118) / .0165
+    if 0. < q < 4.: R += .0034 * fb * (abs(sin(pi * q))**.7 - .35)
+    return smin(up, smax(r - R, -(z - .05), .02), .045)
+@njit(**J)
+def boot_toecap(x, y, z): return y + .158 + .35 * abs(x - .089) * abs(x - .089) / .05 + .30 * (z - .05)   # <0 inside the cap
+@njit(**J)
+def boot_strap(x, y, z, k):
+    if k == 0: return abs((y + .036) * .62 + (z - .114) * .78) - .0125
+    return abs(z - .204 - (y - .030) * .08) - .0125
+@njit(**J)
+def sd_boot(x, y, z):
+    pl = boot_plan(x, y); cx = .089 + knots(y, BY, BX); d = boot_shell(x, y, z); zl = z - boot_lift(y)
+    r = sqrt((x - .089)**2 + (y - .032)**2)
     d = smax(d, z - .262, .006)
-    co = max(abs(z - .247) - .013, r - R - .0065); d = smin(d, smax(abs(z - .247) - .014, r - R - .0055, .008), .004)
-    # straps: instep and ankle
-    st = abs((y + .040) * .62 + (z - .118) * .78) - .0125; d = smin(d, smax(d - .0042, st, .003), .002)
-    st = abs(z - .178 - (y - .036) * .10) - .0125; d = smin(d, smax(d - .0042, st, .003), .002)
-    # rand and toe cap
-    rand = smax(pl - .0015, z - (.052 + .020 * ss(-.15, -.21, y) + .012 * ss(.06, .1, y)), .006); d = smin(d, rand, .003)
-    d = smax(d, .018 - z, .003)
-    # sole with treads
-    sp = pl - .0055; sole = smax(sp, abs(z - .0195) - .0125, .004)
-    d = min(d, sole)
-    lug = smax(sp + .002 + .25 * (.012 - z) * .3, abs(z - .008) - .008, .002)
-    yy = y + .06; g = 1e3
-    cc = abs(x - cx); ph = yy + .35 * cc
-    n = float(round(ph / .0265)); g = abs(ph - n * .0265) - .0042
-    arch = max(abs(y - .022) - .020, z - .010)
-    lug = max(lug, -g); lug = max(lug, -(max(cc - .006, -(cc)) if abs(y + .1) < .09 else 1.)); lug = max(lug, -arch)
-    d = min(d, lug)
-    return d
+    d = smin(d, smax(d - .0075, abs(z - .245) - .0155, .007), .004)                                  # padded collar
+    d = smin(d, smax(d - .0052, max(boot_toecap(x, y, z), -(z - .03)), .004), .002)                  # moulded toe cap
+    d = smin(d, smax(d - .0042, max(max(.066 - y, z - .118 + .4 * abs(x - .089)), -(z - .03)), .004), .002)   # heel counter
+    for k in range(2):
+        st = boot_strap(x, y, z, k); d = smin(d, smax(d - .0040, st, .0025), .0015)
+        if k == 0: bx, by, bz = .089 + .0545, -.022, .1065
+        else: bx, by, bz = .089 + .0735, .026, .204
+        u, v, w = x - bx, y - by, z - bz; c, q = (.84, .54) if k == 0 else (1., 0.)
+        d = min(d, max(rbox(u * c + w * q, v, w * c - u * q, .0055, .0165, .0155, .0030), -rbox(u * c + w * q - .0055, v + .001, w * c - u * q, .0022, .0095, .0085, .002)))
+    # rand
+    d = smin(d, smax(pl - .0010, zl - .056 + .10 * abs(y + .05) * 0., .008), .003); d = smax(d, .02 - z, .003)
+    # midsole: thick, slightly flared, waisted by one groove
+    bulge = .0085 - .22 * abs(zl - .030)
+    mid = smax(pl - bulge, abs(zl - .0295) - .0115, .0045); mid = max(mid, -max(abs(zl - .0335) - .0014, -(pl - bulge + .0030)))
+    d = min(d, mid)
+    # outsole: big chevron lugs that wrap onto the sidewall
+    ph = y + .06 + .42 * abs(x - cx) * (1. if y < .02 else -1.); n = float(round(ph / .0315)); g = abs(ph - n * .0315) - .0110
+    lug = smax(smax(pl - .0075, abs(zl - .0105) - .0105, .003), g, .002)
+    lug = max(lug, (.0042 - abs(x - cx)) if abs(y + .115) < .075 else lug)
+    side = smax(smax(abs(pl - .004) - .0065, abs(zl - .0165) - .0115, .002), g + .0012, .002)                 # lug shoulders on the wall
+    base = smax(pl - .0045, abs(zl - .0165) - .0065, .003)
+    d = min(d, min(base, min(lug, side)))
+    return max(d, -z)
 
 # ---------------------------------------------------------------- glove (left)
-F0 = np.array([  # finger bones: a, b, c, tip  (x,y,z)
-    [[.846, .033, 1.440], [.900, .035, 1.439], [.934, .035, 1.439], [.968, .035, 1.438]],
-    [[.846, .060, 1.442], [.903, .062, 1.441], [.937, .064, 1.441], [.974, .065, 1.440]],
-    [[.844, .085, 1.441], [.897, .084, 1.441], [.928, .085, 1.441], [.961, .086, 1.440]],
-    [[.838, .108, 1.438], [.887, .109, 1.439], [.914, .111, 1.439], [.941, .113, 1.438]]])
-FR = np.array([.0138, .0142, .0138, .0124])
-TH = np.array([[.772, .030, 1.424], [.800, .014, 1.399], [.839, -.006, 1.377], [.874, -.024, 1.357]])
+F0 = np.array([  # finger bones: a, b, c, tip (x,y,z); fanned a few mm off the skeleton so the padded fingers clear each other
+    [[.842, .0315, 1.440], [.900, .0300, 1.439], [.934, .0292, 1.439], [.975, .0288, 1.437]],
+    [[.844, .0590, 1.442], [.903, .0592, 1.441], [.937, .0595, 1.441], [.982, .0598, 1.439]],
+    [[.842, .0865, 1.441], [.897, .0880, 1.441], [.928, .0890, 1.441], [.969, .0900, 1.439]],
+    [[.834, .1110, 1.438], [.887, .1150, 1.439], [.914, .1170, 1.439], [.948, .1190, 1.437]]])
+FR = np.array([.0156, .0160, .0154, .0140])
+TH = np.array([[.772, .028, 1.424], [.800, .012, 1.399], [.839, -.008, 1.377], [.881, -.028, 1.354]])
 @njit(**J)
 def sd_glove_body(x, y, z):
     # palm: superelliptic slab, thicker at the heel
     t = clamp((x - .755) / .10, 0., 1.)
-    hw = mix(.0405, .0525, ss(0., .8, t)); hh = mix(.0335, .0225, ss(0., 1., t)); cy = mix(.066, .071, t); cz = mix(1.440, 1.4405, t)
+    hw = mix(.0425, .0585, ss(0., .8, t)); hh = mix(.0355, .0255, ss(0., 1., t)); cy = mix(.066, .0730, t); cz = mix(1.440, 1.4405, t)
     d = superell(y - cy, z - cz, hw, hh, 2.7); d = smax(d, abs(x - .800) - .056, .02)
     # thenar and hypothenar pads
     d = smin(d, caps(x, y, z, .775, .038, 1.424, .815, .032, 1.420, .019, .0165), .022)
     d = smin(d, caps(x, y, z, .775, .092, 1.426, .825, .098, 1.429, .017, .013), .02)
     # knuckle guard on the back of the hand
+    return d
+@njit(**J)
+def sd_glove_plate(x, y, z):        # moulded back-of-hand guard: one shield, three finger tabs, a raised centre rib
+    top = 1.4405 + .0270 - .0085 * ((y - .073) / .050)**2 + .0035 * ss(.85, .78, x)
+    o = rbox2(x - .8035, y - .0725, .0300, .0405 - .10 * (.8035 - x) * .8, .010)
+    d = smax(o, abs(z - top) - .0060, .0030)
+    d = smax(d, -smax(rbox2(x - .8035, y - .0725, .0225, .0315 - .08 * (.8035 - x), .007), -(z - top - .0042), .002), .0015)
+    for i in range(3):
+        yy = .0445 + i * .0275; t2 = 1.4405 + .0262 - .0085 * ((yy - .073) / .050)**2 - .10 * max(x - .85, 0.)
+        d = min(d, smax(rbox2(x - .8495, y - yy, .0125, .0098, .0045), abs(z - t2) - .0050, .0025))
     return d
 @njit(**J)
 def finger(x, y, z, a, b, c, e, r, seg):
@@ -372,30 +413,27 @@ def sd_glove(x, y, z):
             up = ss(-.006, .006, z - 1.440)
             for j in range(1, 3):
                 k = x - F0[i, j, 0]
-                w = exp(-(k / .0085)**2); q -= .0013 * w * (.5 + .5 * cos(k * 2 * pi / .0056)) * up - .0008 * w * (1 - up)
+                w = exp(-(k / .0098)**2); q -= .0021 * w * (.35 + .65 * cos(k * 2 * pi / .0068)) * up - .0012 * w * (1 - up)
             # rubber thimble
-            tc = x - (F0[i, 3, 0] - .0205); q = min(q, max(q - .0011, -tc)) if tc > -.004 else q
+            tc = x - (F0[i, 3, 0] - .0225); q = smin(q, smax(q - .0016, -tc, .0008), .0006) if tc > -.006 else q
+            sy = y - F0[i, 3, 1]; q = min(q, smax(q - .0022, rbox2(x - (F0[i, 1, 0] + F0[i, 2, 0]) * .5, sy, .0085, .0080, .003), .0012)) if z > 1.440 else q
         f = smin(f, q, .003)
     d = smin(d, f, .010)
-    q = finger(x, y, z, TH[0], TH[1], TH[2], TH[3], .0158, 1)
+    q = finger(x, y, z, TH[0], TH[1], TH[2], TH[3], .0176, 1)
     if q < .02:
         ux, uy, uz = .036 / .046, -.0185 / .046, -.0205 / .046
         t = (x - TH[2, 0]) * .76 + (y - TH[2, 1]) * -.44 + (z - TH[2, 2]) * -.47
         w = exp(-(t / .008)**2); q -= .0012 * w * (.5 + .5 * cos(t * 2 * pi / .0056))
-        if t > .020: q -= .0011 * ss(.020, .0212, t)
+        if t > .018: q -= .0016 * ss(.018, .0192, t)
     d = smin(d, q, .014)
-    # back-of-hand armour: one moulded plate with three ribs
-    pz = 1.4405 + .0245
-    pl = rbox(x - .803, y - .071, z - pz - .0008 + .006 * ((y - .071) / .045)**2 * 1.4, .032, .0375, .0058, .004)
-    pl = min(pl, rbox(x - .8475, y - .071 - .024 * clamp(float(round((y - .071) / .024)), -1., 1.) - .0, z - 1.4605 + .008 * ((y - .071) / .045)**2, .0095, .0092, .0055, .004))
-    d = min(d, smin(d, pl, .0025))
+    d = min(d, smin(d, sd_glove_plate(x, y, z), .0015))
     # cuff: soft gauntlet with two gathered rings
     r = sqrt((y - .066)**2 + (z - 1.4405)**2)
-    R = .0405 + .0125 * ss(.775, .728, x) + .0015 * cos((x - .742) * 2 * pi / .0125) * ss(.722, .728, x) * ss(.775, .765, x)
+    R = .0425 + .0115 * ss(.778, .728, x) + .0022 * cos((x - .742) * 2 * pi / .0125) * ss(.722, .728, x) * ss(.775, .765, x)
     cu = smax(r - R, abs(x - .7415) - .032, .006); d = smin(d, cu, .012)
     # strap
     s2 = smax(r - R - .0028, abs(x - .766) - .0085, .0015); s3 = smax(d - .003, abs(x - .766) - .0085, .0015); d = min(d, s3)
-    d = min(d, rbox(x - .766, y - .066, z - (1.4405 + .0445), .0112, .0135, .0035, .0018))
+    d = min(d, rbox(x - .766, y - .066, z - (1.4405 + .0480), .0112, .0145, .0040, .0018))
     return d
 
 # ---------------------------------------------------------------- knee and shin guard (left)
@@ -503,15 +541,16 @@ def sd(part, x, y, z):
     if part == 11: return sd_wrist(x, y, z)
     if part == 12: return sd_waistring(x, y, z)
     if part == 13: return sd_head(x, y, z)
+    if part == 14: return sd_hliner(x, y, z)
     return 1.
 
-PARTS = dict(hut=0, pack=1, antenna=2, helmet=3, chest=4, boot=5, glove=6, knee=7, shin=8, belt=9, pouch=10, wrist=11, waistring=12, head=13)
+PARTS = dict(hut=0, pack=1, antenna=2, helmet=3, chest=4, boot=5, glove=6, knee=7, shin=8, belt=9, pouch=10, wrist=11, waistring=12, head=13, hliner=14)
 BOUNDS = dict(
     hut=((-.33, -.24, 1.11), (.33, .20, 1.61)), pack=((-.23, .11, 1.00), (.23, .36, 1.67)), antenna=((-.24, .25, 1.26), (-.17, .32, 1.71)),
-    helmet=((-.23, -.22, 1.57), (.23, .21, 1.955)), chest=((-.18, -.26, 1.18), (.18, -.08, 1.37)), boot=((.01, -.27, -.01), (.175, .15, .275)),
-    glove=((.700, -.05, 1.32), (1.0, .14, 1.50)), knee=((-.03, -.15, .43), (.21, .03, .63)), shin=((-.02, -.13, .25), (.20, .06, .45)),
+    helmet=((-.23, -.22, 1.57), (.23, .21, 1.955)), chest=((-.18, -.26, 1.18), (.18, -.08, 1.37)), boot=((.005, -.275, -.01), (.185, .155, .275)),
+    glove=((.700, -.06, 1.32), (1.01, .145, 1.51)), knee=((-.03, -.15, .43), (.21, .03, .63)), shin=((-.02, -.13, .25), (.20, .06, .45)),
     belt=((-.22, -.19, .94), (.22, .18, 1.06)), pouch=((-.28, -.24, .90), (.28, .24, 1.09)), wrist=((.57, -.03, 1.36), (.69, .14, 1.54)),
-    waistring=((-.20, -.18, 1.105), (.20, .17, 1.165)), head=((-.11, -.13, 1.575), (.11, .11, 1.85)))
+    waistring=((-.20, -.18, 1.105), (.20, .17, 1.165)), head=((-.11, -.13, 1.575), (.11, .115, 1.86)), hliner=((-.19, -.21, 1.585), (.19, .17, 1.93)))
 
 @njit(parallel=True, fastmath=True, cache=True)
 def grid(part, lo, h, nx, ny, nz):

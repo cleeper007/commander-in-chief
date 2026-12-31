@@ -109,3 +109,10 @@ Full-game software-GL shots now take 100 s+. Unless you need detail, use `--w 64
 - Critics are reviewing: they write docs/REVIEW-visual.md, REVIEW-play.md, REVIEW-perf.md with items tagged by owner. Check them when you finish your current item; fix yours in priority order; mark each DONE with a one-line note. Performance items come first.
 - Whole-game budget at 'high': under 1.5 M triangles and 350 draw calls INCLUDING shadow passes (currently about 3.6 M / 470), 'low' under 500 k / 200.
 - Usage can run out at any time: keep the game bootable after every edit, and work in small finished steps.
+
+## Addendum: MEMORY (15 GB shared, the kernel has been killing browsers)
+"Target crashed" or "page crashed" means the box ran out of memory, not a game bug.
+- tools/shoot.mjs and tools/play.mjs now take one of 3 browser slots by themselves and wait for free memory. Do not wrap them.
+- Any other script that opens a browser must do `import { browserSlot } from './slots.mjs'; await browserSlot();` before launch (or run through tools/heavy.sh), and must close the browser when done.
+- EVERY Blender, bake, simulation or numpy job goes through `tools/heavy.sh` (2 slots, waits for 4 GB free; set NEED=6000 for bigger ones). Bake at 2k in tiles or one map at a time, and stay under 3 GB.
+- Waiting is normal. Give Bash a 600000 ms timeout or run in the background, and do useful code work meanwhile. Do not start a second copy because the first is waiting.

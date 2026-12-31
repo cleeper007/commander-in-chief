@@ -1,6 +1,6 @@
 // Story state machine, interactables and scripted moments. No DOM, no three.js import.
 // UI is driven only through events: 'objective','chapter','caption','log','toast','ui','ending','found','missed'.
-import { LOG, SAY, PLACES, FINDS, RADIO, DEATH, ENDINGS, POOL } from './story.js';
+import { LOG, SAY, PLACES, FINDS, CORES, RADIO, DEATH, ENDINGS, COLOUR, POOL } from './story.js';
 
 const HOME = { x: 0, z: 9 };
 const ANCHOR = { // used when world.js has not registered the interactable. Contract positions.
@@ -35,12 +35,13 @@ export async function createMissions(G) {
     route: listOf(pick('routeUp', 'route'), FALL_SITES.route),
   };
   while (site.pods.length < 3) site.pods.push(pt(FALL_SITES.pods[site.pods.length]));
+  const PANTRY = { x: -318, z: 292 };
   const EXTRA = { overhang: [-268, -78], littleBowlRim: [582, 436], anvilBase: [-986, 1392], spurView: [550, -930] };
   const at = v => { if (typeof v !== 'string') return pt(v); const [n, d] = v.split('+'), p = site[n] ?? pt(raw[n]) ?? pt(EXTRA[n]); return { x: p.x + (d ? d * .8 : 0), z: p.z + (d ? d * .6 : 0) }; };
 
   // ------------------------------------------------------------------ state
-  const blank = () => ({ running: false, idx: 0, step: 0, flags: {}, done: [], log: [], found: [], said: {}, stationOnline: false, endless: false, route: 0, debris: [1, 1, 1, 1, 1], beacons: [0, 0, 0, 0, 0, 0], pods: [0, 0, 0], landing: null, ended: null, missed: false, lastSol: 212 });
-  const M = { state: blank(), site, RADIO, DEATH, ENDINGS, PLACES, FINDS, LOG };
+  const blank = () => ({ running: false, idx: 0, step: 0, flags: {}, done: [], log: [], found: [], said: {}, stationOnline: false, endless: false, route: 0, debris: [1, 1, 1, 1, 1], beacons: [0, 0, 0, 0, 0, 0], pods: [0, 0, 0], landing: null, ended: null, missed: false, lastSol: 212, calls: 0, callSol: 0, cores: [] });
+  const M = { state: blank(), site, RADIO, DEATH, ENDINGS, PLACES, FINDS, CORES, PANTRY, LOG };
   const S = () => M.state, F = () => M.state.flags;
   const say = (k, delay = 0) => { if (!SAY[k] || S().said[k]) return; S().said[k] = 1; emit('caption', { text: SAY[k], key: k, delay }); };
   const log = k => { if (!LOG[k] || S().log.some(l => l.k === k)) return; S().log.push({ k, sol: G.time.sol, hour: G.time.hour }); emit('log', { key: k, title: LOG[k][0], text: LOG[k][1] }); };
@@ -55,6 +56,7 @@ export async function createMissions(G) {
   // step: {id, text, at(): id|{x,z}|null, n(): [have, need], done(): bool, enter()}
   const all = (n, f) => Array.from({ length: n }, (_, i) => i).filter(f);
   const morningSleep = (id, text, extra = {}) => ({ id, text, at: () => 'bed', done: () => !!F()['slept_' + id], enter: () => { F().awaitSleep = id; }, ...extra });
+  const shortKits = () => inv().reach('patch') < openN() && !inv().reach('polymer');
   const MISSIONS = [
     { id: 'airburst', title: 'Airburst', sol: 212, steps: [
       { id: 'seal', text: 'Seal the tear in your glove', at: () => 'self_patch', done: () => sv().s.integrity > 95 },
@@ -63,7 +65,7 @@ export async function createMissions(G) {
     ], end: () => { sv().tutorialFloor = 0; log('inside'); }, settle: () => { const s = sv().s; s.integrity = 100; s.o2 = 100; s.power = 100; inv().pack.patch = 0; delete inv().pack.patch; sv().tutorialFloor = 0; } },
 
     { id: 'pressure', title: 'Holding pressure', sol: 212, steps: [
-      { id: 'kits', text: 'Make patch kits at the workbench', at: () => 'workbench', n: () => [inv().reach('patch'), openN()], done: () => inv().reach('patch') >= openN() },
+      { id: 'kits', text: () => shortKits() ? 'Out of polymer. Cut some from the fallen mast' : 'Make patch kits at the workbench', at: () => shortKits() ? 'mast' : 'workbench', n: () => [inv().reach('patch'), openN()], done: () => inv().reach('patch') >= openN() },
       { id: 'patch', text: 'Patch the breaches', at: () => nearestOf(all(3, i => st().breaches[i]).map(i => 'breach_' + i)), n: () => [3 - openN(), 3], done: () => openN() === 0 },
     ], end: () => log('breaches'), settle: () => { st().breaches = [0, 0, 0]; st().pressure = Math.max(st().pressure, 24); inv().store.polymer = Math.max(1, (inv().store.polymer || 0) - 1); inv().made.patch = 1; inv().pack.patch = 1; } },
 
@@ -73,7 +75,7 @@ export async function createMissions(G) {
     ], end: () => { say('powerok'); log('power'); }, settle: () => { let n = 0; for (const p of st().panels) { if (!p.up && n < 3) { p.up = 1; n++; } if (p.up) p.dust = .05; } } },
 
     { id: 'oxygen', title: 'Making air', sol: 212, steps: [
-      { id: 'gasket', text: 'Make a cell gasket at the workbench', at: () => 'workbench', done: () => inv().reach('gasket') > 0 || st().oxygenatorOk },
+      { id: 'gasket', text: () => inv().reach('polymer') ? 'Make a cell gasket at the workbench' : 'Cut polymer from the fallen mast for a gasket', at: () => inv().reach('polymer') ? 'workbench' : 'mast', done: () => inv().reach('gasket') > 0 || st().oxygenatorOk },
       { id: 'fit', text: 'Fit it and restart the oxygenator', at: () => 'oxygenator', done: () => st().oxygenatorOk },
       { id: 'look', text: 'Read the station console', at: () => 'console', done: () => !!F().console, enter: () => { F().console = 0; } },
       morningSleep('n212', 'Sleep. You have earned one', { enter: () => { F().awaitSleep = 'n212'; S().stationOnline = true; log('silence'); } }),
@@ -95,7 +97,7 @@ export async function createMissions(G) {
 
     { id: 'donor', title: 'Donor', sol: 215, steps: [
       { id: 'amp', text: 'Take the amplifier from the old rover', at: () => 'oldrover', done: () => inv().total('amp') > 0 || !!inv().made.relay },
-    ], end: () => { say('amp'); log('amp'); }, settle: () => { if (!inv().total('amp') && !inv().made.relay) inv().store.amp = 1; } },
+    ], end: () => { say('amp'); say('ampq', 3); log('amp'); }, settle: () => { if (!inv().total('amp') && !inv().made.relay) inv().store.amp = 1; } },
 
     { id: 'relay', title: 'A crab that went to university', sol: 216, steps: [
       { id: 'mast', text: 'Build the relay mast at the workbench', at: () => inv().reach('alloy') < 3 ? 'mast' : 'workbench', n: () => [Math.min(3, inv().reach('alloy')), 3], unit: 'offcuts', done: () => inv().total('mast') > 0 || !!inv().made.relay },
@@ -104,7 +106,7 @@ export async function createMissions(G) {
 
     { id: 'storm', title: 'Weather', sol: 217, steps: [
       { id: 'home', text: 'Get yourself and the Mule home', at: () => inv().roverHome() || !G.rover ? 'door_outer' : 'rover', done: () => (inv().roverHome() || !G.rover?.pos) && sv().indoors, enter: () => { sv().setStorm(.95, 3); say('storm', 2); log('storm0'); G.audio?.music?.('storm'); } },
-      { id: 'shed', text: 'Bring the station under one kilowatt', at: () => 'console', n: () => [+sv().loadKW().toFixed(1), 1], unit: 'kW', done: () => sv().loadKW() <= 1.0 },
+      { id: 'shed', text: 'Bring the station under one kilowatt', at: () => 'console', n: () => [+sv().loadKW().toFixed(1), 1], unit: 'kW', done: () => sv().loadKW() <= 1.0, enter: () => say('shedq', .5) },
       morningSleep('storm1', 'Sleep through what you can', { enter: () => { F().awaitSleep = 'storm1'; say('shed'); } }),
       { id: 'seam', text: 'Patch the greenhouse seam', at: () => 'breach_1', done: () => openN() === 0, enter: () => { st().breaches[1] = 1; st().pressure = Math.min(st().pressure, 21); sv().applyWorld(); sfx('alarm'); say('seam', 1); log('storm1'); if (inv().reach('patch') < 1 && inv().reach('polymer') < 1) inv().store.polymer = 1; } },
       { id: 'link', text: 'Run a cable to the Mule\'s battery', at: () => 'link', done: () => st().linked, enter: () => { st().battery = Math.min(st().battery, 3.5); say('stormout', 4); } },
@@ -129,6 +131,10 @@ export async function createMissions(G) {
       { id: 'lamps', text: 'Build six pad beacons', at: () => inv().reach('alloy') < 1 ? 'mast' : 'workbench', n: () => [Math.min(6, beaconsHeld()), 6], done: () => beaconsHeld() >= 6 },
     ], end: () => log('pad'), settle: () => { S().debris = [0, 0, 0, 0, 0]; const need = 6 - beaconsHeld(); if (need > 0) inv().pack.beacon = (inv().pack.beacon || 0) + need; inv().made.beacon = 3; for (const k of ['lamp']) { delete inv().store[k]; delete inv().bed[k]; } } },
 
+    { id: 'six', title: 'Room for six', sol: 221, steps: [
+      { id: 'ready', text: 'Get the station ready for six', at: () => M.ready().find(k => !k.ok)?.at ?? 'bed', n: () => [M.readyN(), 5], done: () => M.readyN() >= 5 || G.time.sol >= 224, enter: () => { say('six', 1); log('six'); G.audio?.music?.('work'); } },
+    ], end: () => { if (M.readyN() >= 5) say('ready5'); }, settle: () => { Object.assign(st(), { o2: Math.max(st().o2, 5.2), water: Math.max(st().water, 38), bunks: true, batteryCap: Math.max(st().batteryCap, 54) }); sv().food = Math.max(sv().food, 12); st().panels.forEach(p => { p.up = 1; }); } },
+
     { id: 'burn', title: 'Go or no go', sol: 224, steps: [
       { id: 'wait', text: 'Sleep through to Sol 224', at: () => 'bed', done: () => G.time.sol >= 224, skipTo: { sol: 224, hour: 9 } },
       { id: 'answer', text: 'Answer Wayfarer at the console', at: () => 'console', done: () => !!F().burn, enter: () => G.audio?.music?.('tension') },
@@ -146,6 +152,52 @@ export async function createMissions(G) {
   M.list = MISSIONS;
   const beaconsHeld = () => inv().total('beacon') + count(S().beacons, b => b);
   const routeIndex = () => { let k = -1; site.route.forEach((p, i) => { if (dist(p) < (i ? 16 : 34)) k = i; }); return k; };
+
+  // ------------------------------------------------------------------ getting ready for six, and what else is worth doing
+  M.ready = () => { const s = st(), f = sv().food, ripe = s.planters.findIndex(p => p.g >= .9), down = s.panels.findIndex(p => !p.up); return [
+    { id: 'air', text: 'Oxygen in the tank', have: s.o2, need: 5, unit: 'kg', ok: s.o2 >= 4.95, at: 'oxygenator' },
+    { id: 'water', text: 'Water in the tank', have: s.water, need: 36, unit: 'litres', ok: s.water >= 35.5, at: clayAtHand() ? 'oven' : 'clay_0' },
+    { id: 'food', text: 'Meals on the shelf', have: f, need: 10, unit: '', ok: f >= 10, at: ripe >= 0 ? 'planter_' + ripe : F().pantry === 1 ? 'pantry' : 'console' },
+    { id: 'power', text: 'All eight panels up', have: upN(), need: 8, unit: '', ok: upN() >= 8, at: down >= 0 ? 'panel_' + down : 'console' },
+    { id: 'beds', text: 'Five bunks', have: s.bunks ? 1 : 0, need: 1, unit: '', ok: !!s.bunks, at: 'workbench' },
+  ]; };
+  M.readyN = () => count(M.ready(), k => k.ok);
+  M.callReady = () => !!F().contact && !F().burn && S().calls < 4 && G.time.sol > S().callSol && G.time.sol < 226 && !isStep('burn', 'answer');
+  const D = id => { const p = M.posOf(id); return p ? dist(p) : null; };
+  /** optional and upcoming jobs for the Tasks page and the morning card, most useful first */
+  M.board = () => {
+    if (!S().running || S().idx < 4 || S().ended && !S().endless) return []; const s = st(), out = [], add = (text, id, note) => out.push({ text, note, d: id ? D(id) : null });
+    const dusty = count(s.panels, p => p.up && p.dust >= .3), down = 8 - upN(), ripe = count(s.planters, p => p.g >= .9), open = openN(), now = cur()?.id;
+    if (open && now !== 'pressure') add('Find and patch the leak', 'breach_' + s.breaches.findIndex(b => b), 'The cabin loses pressure until you do.');
+    if (F().tripped) add('Reset the oxygenator', 'oxygenator', 'It makes nothing until you do.');
+    if (M.callReady()) add('Call Wayfarer from the console', 'console', 'One call a sol.');
+    if (dusty > 1) add(`Brush ${dusty} dusty panels`, null, `The field is making ${Math.round(sv().solarPerSol(0) / Math.max(1, 8 * sv().panelPeak()) * 100)}% of what it could.`);
+    if (down && now !== 'power') add(`Stand up ${down} fallen panel${down > 1 ? 's' : ''}`, null, 'About eight kilowatt hours a sol, each.');
+    if (ripe) add(`Cut ${ripe} tray${ripe > 1 ? 's' : ''} of mustard`, null, 'One meal a tray. It grows back.');
+    if (s.oven.left <= 0 && s.water < 22 && F().cooked) add('Dig and cook more clay', 'clay_0', 'Two litres a bag, six bags to a load.');
+    if (step()?.id !== 'pods') for (let i = 0; i < 3; i++) if (!S().pods[i]) add(['Open the nearest cargo pod', 'Open the cargo pod in the south', 'Open the cargo pod in the far east'][i], 'pod_' + i);
+    if (!F().ampTaken && !inv().total('amp') && !inv().made.relay) add('Visit the old rover', 'oldrover', 'Its radio amplifier still works.');
+    if (F().pantry === 1) add('Dig up the winter pantry', 'pantry', 'Eight meals, if the note is right.');
+    if (F().pantry && S().cores.length < 3) add(`Rock cores for Dr Haddad, ${S().cores.length} of 3`, null, 'Lake floor, cliff foot, river gravel.');
+    if (!inv().tools.drill && !inv().blocked(inv().RECIPES.find(q => q.id === 'drill'))) add('Build the core drill', 'workbench', 'Two bags of clay for each dig.');
+    return out;
+  };
+
+  // things that go wrong, one at a time, on sols that would otherwise be quiet
+  const devil = key => { const up = all(8, i => st().panels[i].up); if (up.length < 6) return false; for (const i of [up[1], up[up.length - 2]]) st().panels[i].up = 0; st().panels.forEach(p => { p.dust = p.up ? Math.min(p.dust, .06) : .4; }); sv().applyWorld(); sfx('mast_clank'); emit('warn', { id: 'devil', text: 'Two solar panels are down.', level: 1 }); say(key, .5); return true; };
+  const swirl = scale => { try { const c = M.posOf('panel_2'), d = M.posOf('panel_5'), x = (c.x + d.x) / 2, z = (c.z + d.z) / 2; G.fx?.dustDevil?.(x - 34, z - 28, { scale, life: 34, vx: 2.6, vz: 2.2 }); sfx('notify'); } catch { /* optional */ } };
+  const byDay = () => G.time.hour > 10.3 && G.time.hour < 15.5 && (G.env?.dust ?? 0) < .3 && Math.hypot(G.player.pos.x, G.player.pos.z) < 260;
+  const INC = [
+    { id: 'devil1', sol: 215, awake: 1, when: byDay, pre: () => swirl(1.1), go: () => devil('devil1') },
+    { id: 'trip1', sol: 216, go: () => { if (!st().oxygenatorOk || !st().on.oxygenator) return false; st().on.oxygenator = false; F().tripped = 1; say('stacktrip', 1.5); return true; } },
+    { id: 'leak1', sol: 220, when: () => F().contact, go: () => { if (openN()) return false; st().breaches[2] = .25; if (inv().reach('patch') < 1 && inv().reach('polymer') < 1) inv().store.polymer = 1; sfx('alarm_low'); say('leak1', 1.5); return true; } },
+    { id: 'devil2', sol: 222, awake: 1, when: () => F().contact && byDay(), pre: () => swirl(1.4), go: () => devil('devil2') },
+  ];
+  let incT = null; const calm = () => S().idx >= 5 && !['storm', 'signal', 'landing'].includes(cur()?.id) && !isStep('burn', 'answer') && G.time.sol < 224;
+  function incidents(waking, el = 0) {
+    if (!calm() || S().ended) return; if (incT) { if ((incT.t -= el) <= 0) { const k = incT.k; incT = null; if (k.go()) sv().applyWorld(); } return; }
+    for (const k of INC) { if (F()['inc_' + k.id] || G.time.sol < k.sol || !!k.awake === !!waking || (k.when && !k.when())) continue; F()['inc_' + k.id] = 1; if (k.pre) { k.pre(); incT = { k, t: 13 }; } else if (k.go()) sv().applyWorld(); return; }
+  }
 
   const POD = [
     { ration: 5, polymer: 3, cable: 2, cell: 2, water: 10 },
@@ -170,17 +222,19 @@ export async function createMissions(G) {
   const ACT = {
     self_patch: { label: () => isStep('airburst', 'seal') ? 'Seal the glove' : null, hold: 1.8, anim: 'interact', radius: 2.2, use() { if (inv().count('patch')) inv().remove('patch'); sv().s.integrity = 100; sfx('patch'); } },
     workbench: { label: () => 'Workbench', use: () => emit('ui', { open: 'bench' }) },
-    console: { label: () => isStep('burn', 'answer') ? 'Answer Wayfarer' : 'Station console', use() { if (isStep('burn', 'answer')) emit('ui', { open: 'radio', script: 'burn' }); else { F().console = 1; emit('ui', { open: 'wrist', tab: 'station' }); } } },
+    console: { label: () => isStep('burn', 'answer') ? 'Answer Wayfarer' : M.callReady() ? 'Call Wayfarer' : 'Station console', use() { if (isStep('burn', 'answer')) emit('ui', { open: 'radio', script: 'burn' }); else if (M.callReady()) emit('ui', { open: 'radio', script: 'call_' + S().calls }); else { F().console = 1; emit('ui', { open: 'wrist', tab: 'station' }); } } },
     bed: { label: () => 'Bunk', use: () => emit('ui', { open: 'sleep' }) },
     locker: { label: () => 'Suit locker', use: () => emit('ui', { open: 'wrist', tab: 'pack' }) },
     water_tank: { label: () => `Water tank, ${st().water.toFixed(0)} litres`, use: () => emit('ui', { open: 'wrist', tab: 'station' }) },
     battery: { label: () => 'Power board', use() { F().console = 1; emit('ui', { open: 'wrist', tab: 'station' }); } },
-    oxygenator: { label: () => !st().oxygenatorOk ? (inv().reach('gasket') ? 'Fit the gasket' : 'Oxygenator needs a cell gasket') : st().on.oxygenator ? 'Stop the oxygenator' : 'Start the oxygenator', hold: () => st().oxygenatorOk ? .5 : inv().reach('gasket') ? 3.2 : 0, anim: 'interact',
-      use(it) { if (st().oxygenatorOk) { const on = sv().toggle('oxygenator'); sfx(on ? 'power_up' : 'power_down', { pos: it.pos }); return; } if (!inv().reach('gasket')) return toast('A cell gasket. One polymer sheet at the workbench.'); inv().take('gasket'); st().oxygenatorOk = true; st().on.oxygenator = true; sfx('power_up', { pos: it.pos }); say('oxyok', 1.2); log('oxygen'); sv().applyWorld(); } },
+    oxygenator: { label: () => !st().oxygenatorOk ? (inv().reach('gasket') ? 'Fit the gasket' : 'Oxygenator needs a cell gasket') : st().on.oxygenator ? 'Stop the oxygenator' : F().tripped ? 'Reset the breaker' : 'Start the oxygenator', hold: () => st().oxygenatorOk ? .5 : inv().reach('gasket') ? 3.2 : 0, anim: 'interact',
+      use(it) { if (st().oxygenatorOk) { const on = sv().toggle('oxygenator'); F().tripped = 0; sfx(on ? 'power_up' : 'power_down', { pos: it.pos }); return; } if (!inv().reach('gasket')) return toast('A cell gasket. One polymer sheet at the workbench.'); inv().take('gasket'); st().oxygenatorOk = true; st().on.oxygenator = true; sfx('power_up', { pos: it.pos }); say('oxyok', 1.2); log('oxygen'); sv().applyWorld(); } },
     oven: { label: () => { const o = st().oven, bags = clayAtHand(); if (o.left > 0) return st().on.oven ? `Oven is cooking, ${o.left.toFixed(1)} h left` : 'Start the oven'; return bags ? `Load ${Math.min(6, bags)} bag${bags > 1 ? 's' : ''} of clay` : 'The oven wants clay'; }, hold: () => st().oven.left > 0 || !clayAtHand() ? 0 : 2.4, anim: 'interact',
       use(it) { const o = st().oven, n = Math.min(6, clayAtHand()); if (o.left > 0) { if (!st().on.oven) { st().on.oven = true; sfx('power_up', { pos: it.pos }); } else toast('Leave it be. Water goes straight to the station tank.'); return; } if (!n) return toast('Hydrated clay, twenty kilos to the bag. The map marks the beds.'); takeClay(n); o.bags = n; o.left = 3; st().on.oven = true; sfx('drop', { pos: it.pos }); sfx('power_up', { pos: it.pos, delay: .6 }); say('oven', .8); F().cooked = 1; sv().stats.clay += n * 20; sv().applyWorld(); } },
     mast: { label: () => 'Cut salvage from the mast', hold: 3.4, anim: 'weld', use(it) { const v = inv(); if (v.mass() + 3 > v.capacity) return toast('Pack is full. Stow it indoors first.'); v.add('alloy', 1); v.add('polymer', 1); sfx('mast_clank', { pos: it.pos }); fx('sparks', it.pos); } },
     link: { label: () => isStep('storm', 'link') ? 'Run the cable to the station' : null, hold: 3.4, anim: 'interact', radius: 3.4, use(it) { const r = G.rover, pct = r?.battery ?? 60; const give = Math.max(9, pct / 100 * 20); st().battery = Math.min(st().batteryCap, st().battery + give); if (r) r.battery = Math.max(12, pct - 55); st().linked = true; st().blackout = false; sfx('breaker', { pos: it.pos }); toast(`The Mule gave ${give.toFixed(0)} kilowatt hours.`); sv().applyWorld(); } },
+    oldrover_cell: { at: { x: site.oldRover.x + 1.2, z: site.oldRover.z + 1.2 }, label: () => (F().ampTaken || inv().made.relay) && !F().clockStopped && S().idx > 4 ? 'Take its last three cells' : null, hold: 3.2, anim: 'interact', radius: 2.6, use(it) { F().clockStopped = 1; inv().add('cell', 3, { force: true }); sfx('power_down', { pos: it.pos }); say('ampcell', .5); } },
+    pantry: { at: PANTRY, label: () => F().pantry === 1 ? 'Dig up the pantry' : null, hold: 3.6, anim: 'pickup_ground', radius: 3, use(it) { F().pantry = 2; inv().store.ration = (inv().store.ration || 0) + 8; inv().add('cell', 1, { force: true }); fx('dust', it.pos); sfx('drop', { pos: it.pos }); say('pantry', .4); log('pantry'); emit('haul', { title: 'Winter pantry', items: { ration: 8, cell: 1 } }); } },
     oldrover: { label: () => !F().ampTaken && !inv().made.relay && !inv().total('amp') ? 'Take the power amplifier' : null, hold: 4.2, anim: 'weld', radius: 3, use(it) { F().ampTaken = 1; inv().add('amp', 1, { force: true }); fx('sparks', it.pos); sfx('pickup'); } },
     relay_site: { label: () => inv().count('relay') && !F().relayUp ? 'Set up the relay' : null, hold: 4, anim: 'kneel_work', radius: 3.4, use(it) { inv().remove('relay'); F().relayUp = 1; sfx('mast_clank', { pos: it.pos }); fx('dust', it.pos); } },
     dish: { label: () => F().relayUp ? (F().aligned && !F().contact ? 'Answer Wayfarer' : F().contact ? null : 'Aim the dish') : null, radius: 3.2, use: () => emit('ui', F().aligned ? { open: 'radio', script: 'contact' } : { open: 'dish' }) },
@@ -202,6 +256,7 @@ export async function createMissions(G) {
   site.pods.forEach((p, i) => { ACT['pod_' + i] = { at: p, label: () => S().pods[i] ? null : 'Open the cargo pod', hold: 2.6, anim: 'interact', radius: 3.4, use(it) { openPod(i); sfx('airlock_clunk', { pos: it.pos }); fx('dust', it.pos); say('pod' + i, .6); } }; });
   debrisPos.forEach((p, i) => { ACT['debris_' + i] = { at: p, label: () => S().debris[i] && reachedMission('pad') ? 'Drag it clear' : null, hold: 2.4, anim: 'push', radius: 2.6, use(it) { S().debris[i] = 0; fx('dust', it.pos); sfx('rock', { pos: it.pos }); say('debris'); } }; });
   for (let i = 0; i < 6; i++) ACT['beacon_' + i] = { at: beaconPos(i), label: () => isStep('landing', 'place') && !S().beacons[i] ? (inv().total('beacon') ? 'Set a beacon' : 'No beacon in the pack') : null, hold: 1.8, anim: 'hammer', radius: 2.4, use(it) { const v = inv(); if (!v.total('beacon')) return; for (const b of [v.pack, v.bed, v.store]) if (b.beacon) { if (!--b.beacon) delete b.beacon; break; } S().beacons[i] = 1; sfx('hammer', { pos: it.pos }); sfx('power_up', { pos: it.pos, delay: .3 }); fx('dust', it.pos); } };
+  CORES.forEach(c => { ACT[c.id] = { at: at(c.at), label: () => F().pantry && !S().cores.includes(c.id) ? 'Drill a core' : null, hold: 3.2, anim: 'drill', radius: 2.8, use(it) { S().cores.push(c.id); inv().add('core', 1, { force: true, quiet: true }); fx('drill', it.pos); emit('found', c); if (S().cores.length === 1) log('cores'); } }; });
   FINDS.forEach(f => { ACT[f.id] = { at: at(f.at), label: () => S().found.includes(f.id) ? null : f.kind === 'tube' ? 'Pick up the tube' : 'Read the note', hold: .4, anim: 'pickup_ground', radius: 2.4, use: () => find(f) }; });
 
   function find(f) { if (S().found.includes(f.id)) return; S().found.push(f.id); sfx('log'); emit('found', f); }
@@ -233,7 +288,7 @@ export async function createMissions(G) {
 
   // ------------------------------------------------------------------ flow
   M.current = () => cur() ?? null; M.step = () => S().running && !S().ended ? step() ?? null : null;
-  M.objective = () => { const s = M.step(); if (!s) return null; const n = s.n?.(); const target = s.at?.() ?? null; return { id: `${cur().id}.${s.id}`, mission: cur().title, text: s.text, n, unit: s.unit, target, pos: M.posOf(target) }; };
+  M.objective = () => { const s = M.step(); if (!s) return null; const n = s.n?.(); const target = s.at?.() ?? null; return { id: `${cur().id}.${s.id}`, mission: cur().title, text: typeof s.text === 'function' ? s.text() : s.text, n, unit: s.unit, target, pos: M.posOf(target) }; };
   M.sleepBlock = () => { if (!S().running) return null; if (isStep('burn', 'answer')) return 'Wayfarer is waiting for an answer.'; if (isStep('landing') && G.time.sol >= 226) return 'They are nearly here.'; if (S().idx === 0) return 'Not yet.'; return null; };
   M.skipTo = () => { const k = M.step()?.skipTo; return (typeof k === 'function' ? k() : k) ?? null; };
   function enter() { const s = step(); if (!s) return; s.enter?.(); emit('objective', M.objective()); }
@@ -250,13 +305,17 @@ export async function createMissions(G) {
   function check() { if (guard || !S().running || S().ended || sv().dead) return; guard = 1; try { let k = 0; while (step() && step().done() && k++ < 12) advance(); } finally { guard = 0; } }
   function finish() {
     const kind = F().burn === 'no' ? 'alone' : 'landed';
-    S().ended = kind; log('end'); emit('ending', { kind, ...ENDINGS[kind], stats: M.stats() });
+    S().ended = kind; log('end'); const E = ENDINGS[kind], extra = [];
+    if (kind === 'landed') { const n = M.readyN(); extra.push(COLOUR.ready[n >= 4 ? 2 : n >= 2 ? 1 : 0]); if (COLOUR[F().wish]) extra.push(COLOUR[F().wish]); if (S().cores.length) extra.push(COLOUR.core); }
+    if (F().ampTaken && !F().clockStopped) extra.push(COLOUR.clock);
+    emit('ending', { kind, title: E.title, lines: [...E.lines, ...extra], stats: M.stats() });
   }
   M.continueEndless = () => { S().endless = true; S().ended = S().ended ?? 'landed'; sv().setStorm(.08, 4); G.audio?.music?.('calm'); sv().save(); };
-  M.stats = () => ({ ...sv().stats, sols: G.time.sol - 212, found: S().found.length, finds: FINDS.length + PLACES.length, difficulty: sv().diff.name, crafted: Object.values(inv().made).reduce((a, b) => a + b, 0) });
+  M.stats = () => ({ ...sv().stats, sols: G.time.sol - 212, found: S().found.length, finds: FINDS.length + PLACES.length, cores: S().cores.length, ready: M.readyN(), difficulty: sv().diff.name, crafted: Object.values(inv().made).reduce((a, b) => a + b, 0) });
   M.signal = (name, v = 1) => { // from the UI
     if (name === 'aligned') { F().aligned = 1; say('lock'); emit('fxAligned'); }
-    if (name === 'contact') F().contact = 1;
+    if (name === 'contact') { F().contact = 1; S().callSol = G.time.sol; }
+    if (name === 'call') { S().calls++; S().callSol = G.time.sol; if (['stack', 'solar', 'lamps'].includes(v)) st().perk = { ...st().perk, [v]: 1 }; if (['orange', 'bread', 'hatch'].includes(v)) F().wish = v; if (S().calls === 2) F().pantry ??= 1; sv().applyWorld(); }
     if (name === 'burn') F().burn = v;
     check();
   };
@@ -267,9 +326,10 @@ export async function createMissions(G) {
   G.events.on('slept', r => {
     if (r.to > r.from || r.hours >= 5) { const k = F().awaitSleep; if (k) { F()['slept_' + k] = 1; F().awaitSleep = null; } }
     if (r.to > r.from) { const m = LOG[cur()?.id]; emit('chapter', { sol: r.to, title: null, text: POOL[r.to % POOL.length], sleep: r }); }
-    check(); void 0;
+    if (r.to > r.from && r.hours < 26) incidents(true); check();
   });
   G.events.on('chapter', () => {});
+  G.events.on('wilt', () => say('wilt')); G.events.on('crafted', c => { if (c.id === 'bunks') say('bunks', .6); });
   G.events.on('roverEnter', () => { F().drove = 1; say('mule', .5); check(); });
   G.events.on('oven', d => { say('ovendone'); toast(`${d.litres} litres to the station tank.`); });
 
@@ -292,7 +352,7 @@ export async function createMissions(G) {
     const lk = own.get('link'); if (lk?.mine) { const r = G.rover?.pos ?? { x: 10, y: 0, z: 12 }; lk.pos.set(r.x, r.y + 1, r.z); }
     if (S().landing != null) { S().landing += dt; if (S().landing > 8 && !F().landed) { F().landed = 1; S().landing = 8.01; emit('touchdown'); } }
     if ((acc += dt) < .2) return; const el = acc; acc = 0; sayT += el;
-    step()?.tick?.(); check(); if (S().ended && !S().endless) return;
+    step()?.tick?.(); incidents(false, el); check(); if (S().ended && !S().endless) return;
     if (G.time.sol !== S().lastSol) { S().lastSol = G.time.sol; if (!sv().sleeping) emit('chapter', { sol: G.time.sol, text: null }); }
     // ambient remarks
     const h = G.time.hour, out = !sv().indoors, dust = G.env?.dust ?? 0;

@@ -5,10 +5,10 @@ import { ATM_GLSL, ATM_UNIFORMS } from './sky.js';
 
 const HF = THREE.HalfFloatType, sat = x => x < 0 ? 0 : x > 1 ? 1 : x;
 const TIERS = {
-  low: { taa: false, msaa: 4, ao: null, bloom: 5, shafts: 0, ca: 0, dof: 16 },
-  medium: { taa: true, msaa: 0, ao: [1, 5], bloom: 5, shafts: 0, ca: 1, dof: 24 },
-  high: { taa: true, msaa: 0, ao: [2, 5], bloom: 6, shafts: 14, ca: 1, dof: 36 },
-  ultra: { taa: true, msaa: 0, ao: [3, 6], bloom: 6, shafts: 22, ca: 1, dof: 60 },
+  low: { taa: false, msaa: 2, ao: null, bloom: 4, b0: 2, shafts: 0, ca: 0, dof: 16 },
+  medium: { taa: true, msaa: 0, ao: [1, 4], contact: 5, bloom: 4, b0: 2, shafts: 0, ca: 1, dof: 24 },
+  high: { taa: true, msaa: 0, ao: [2, 5], contact: 9, bloom: 6, shafts: 14, ca: 1, dof: 36 },
+  ultra: { taa: true, msaa: 0, ao: [3, 6], contact: 12, bloom: 6, shafts: 22, ca: 1, dof: 60 },
 };
 const VERT = 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const COMMON = /* glsl */`
@@ -23,11 +23,11 @@ vec3 safe(vec3 c) { return (c.r + c.g + c.b < 1e6) ? max(c, vec3(0.0)) : vec3(0.
 `;
 
 const AO_FRAG = COMMON + /* glsl */`
-uniform sampler2D uDepth; uniform vec2 uTexel; uniform float uFrame;
+uniform sampler2D uDepth; uniform vec2 uTexel; uniform float uFrame; uniform vec4 uSunV; // view-space sun, strength
 float zAt(vec2 uv) { return lin(textureLod(uDepth, uv, 0.0).r); }
 void main() {
   float d0 = textureLod(uDepth, vUv, 0.0).r, z = lin(d0);
-  if (d0 >= 1.0 || z > 140.0) { gl_FragColor = vec4(1.0, min(z, 6e4), 0.0, 1.0); return; }
+  if (d0 >= 1.0 || z > 140.0) { gl_FragColor = vec4(1.0, min(z, 6e4), 1.0, 1.0); return; }
   vec3 P = vpos(vUv, z);
   // normal from depth, taking the flatter side of each axis so silhouettes stay clean
   vec2 e = uTexel;
@@ -61,18 +61,33 @@ void main() {
   }
   vis = clamp(vis / float(AO_SLICES), 0.0, 1.0);
   if (!(vis >= 0.0)) vis = 1.0;
-  gl_FragColor = vec4(mix(vis, 1.0, smoothstep(80.0, 140.0, z)), z, 0.0, 1.0);
+  // contact shadow: a short march towards the sun picks up what the shadow maps are too coarse for (pebbles, boot soles, cables)
+  float con = 1.0;
+#ifdef CONTACT
+  float nl = dot(N, uSunV.xyz);
+  if (uSunV.w > 0.0 && z < 60.0 && nl > 0.02) {
+    float len = min(0.10 + 0.022 * z, 0.7), best = 0.0; vec3 st = uSunV.xyz * len / float(CONTACT), p = P + N * (0.0022 * z + 0.002) * (1.0 + 1.5 * (1.0 - nl));
+    for (int i = 0; i < CONTACT; i++) {
+      float f = (float(i) + n2) / float(CONTACT); vec3 q = p + uSunV.xyz * len * f * f; if (q.z > -uNF.x * 1.5) break;
+      vec2 uv = ((q.xy / -q.z) * uProj.xy - uProj.zw) * 0.5 + 0.5; if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+      float dz = -q.z - zAt(uv); // how far behind the visible surface the ray runs
+      if (dz > 0.0012 * z && dz < len * 0.55 + 0.004 * z) best = max(best, 1.0 - f * f * 0.75);
+    }
+    con = 1.0 - best * uSunV.w * smoothstep(60.0, 30.0, z) * smoothstep(0.02, 0.10, nl);
+  }
+#endif
+  gl_FragColor = vec4(mix(vis, 1.0, smoothstep(80.0, 140.0, z)), z, con, 1.0);
 }`;
 const AOBLUR_FRAG = COMMON + /* glsl */`
 uniform sampler2D uAO; uniform vec2 uTexel;
 void main() {
-  vec2 c = textureLod(uAO, vUv, 0.0).rg; float s = c.r, w = 1.0;
+  vec3 c = textureLod(uAO, vUv, 0.0).rgb; float s = c.r, w = 1.0, o = c.b * 2.0, wo = 2.0;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     if (x == 0 && y == 0) continue;
-    vec2 q = textureLod(uAO, vUv + vec2(float(x), float(y)) * 1.5 * uTexel, 0.0).rg;
-    float k = exp(-abs(q.g - c.g) / (0.02 * c.g + 0.02)); s += q.r * k; w += k;
+    vec3 q = textureLod(uAO, vUv + vec2(float(x), float(y)) * 1.5 * uTexel, 0.0).rgb;
+    float k = exp(-abs(q.g - c.g) / (0.02 * c.g + 0.02)); s += q.r * k; w += k; if (x == 0 || y == 0) { o += q.b * k; wo += k; }
   }
-  gl_FragColor = vec4(s / w, c.g, 0.0, 1.0);
+  gl_FragColor = vec4(s / w, c.g, o / wo, 1.0);
 }`;
 
 const TAA_FRAG = COMMON + ATM_GLSL + /* glsl */`
@@ -82,13 +97,13 @@ uniform mat3 uViewInv;
 uniform vec3 uCamDelta, uDynDelta; uniform vec2 uTexel, uJitter; uniform float uReset, uCamY, uMaxN;
 vec3 toY(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
 vec3 fromY(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
-float aoAt(vec2 uv, float z) {
+vec2 aoAt(vec2 uv, float z) { // ambient visibility, contact shadow
 #ifdef HAS_AO
-  vec2 sz = vec2(textureSize(uAO, 0)), p = uv * sz - 0.5, b = floor(p), f = p - b; float s = 0.0, w = 0.0;
-  for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i & 1), float(i >> 1)); vec2 q = texelFetch(uAO, clamp(ivec2(b + o), ivec2(0), ivec2(sz) - 1), 0).rg; vec2 m = mix(1.0 - f, f, o); float k = (m.x * m.y + 0.02) / (0.004 * z + abs(q.g - z)); s += q.r * k; w += k; }
+  vec2 sz = vec2(textureSize(uAO, 0)), p = uv * sz - 0.5, b = floor(p), f = p - b; vec2 s = vec2(0.0); float w = 0.0;
+  for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i & 1), float(i >> 1)); vec3 q = texelFetch(uAO, clamp(ivec2(b + o), ivec2(0), ivec2(sz) - 1), 0).rgb; vec2 m = mix(1.0 - f, f, o); float k = (m.x * m.y + 0.02) / (0.004 * z + abs(q.g - z)); s += q.rb * k; w += k; }
   return s / w;
 #else
-  return 1.0;
+  return vec2(1.0);
 #endif
 }
 vec4 hist(vec2 uv) { // 5-tap Catmull-Rom keeps pebbles crisp while moving
@@ -117,9 +132,9 @@ void main() {
   float amb = c0.a >= 0.505 ? (c0.a - 0.51) / 0.49 : c0.a / 0.49;
   float ao = 1.0;
   if (d0 < 1.0) {
-    ao = aoAt(vUv, z0);
+    vec2 av = aoAt(vUv, z0);
     vec3 T; atmHaze(uViewInv * vpos(vUv, z0), uCamY, T);
-    ao = mix(1.0, pow(ao, 1.25), clamp(amb * 0.95 + 0.10, 0.0, 1.0) * T.g);
+    ao = mix(1.0, pow(av.x, 1.7), clamp(amb * 0.90 + 0.18, 0.0, 1.0) * T.g) * mix(1.0, av.y, clamp(1.0 - amb, 0.0, 1.0) * T.g);
   }
   // reproject through the nearest surface in the 3x3 so edges move with the object in front
   bool dyn = texelFetch(uColor, best, 0).a < 0.505;
@@ -197,7 +212,7 @@ uniform sampler2D uLum, uPrev; uniform vec4 uRate; // up, down, reset, -
 void main() {
   vec2 s = textureLod(uLum, vec2(0.5), 12.0).rg; float avg = exp2(s.r / max(s.g, 1e-4));
   // partial adaptation: nights stay dark, just readable
-  float tgt = clamp(1.0 * pow(max(avg, 1e-5) / 0.36, -0.68), 0.25, 34.0);
+  float tgt = clamp(1.32 * pow(max(avg, 1e-5) / 0.36, -0.68), 0.25, 38.0);
   float pr = textureLod(uPrev, vec2(0.5), 0.0).r;
   if (!(pr > 0.0) || uRate.z > 0.5) pr = tgt;
   float r = tgt < pr ? uRate.x : uRate.y;
@@ -338,7 +353,7 @@ export async function createPost(G) {
 
   let tier = TIERS[G.quality] ?? TIERS.high, M = {}, T = {}, W = 1, H = 1, frame = 0, reset = true, since = 0;
   const state = {
-    exposure: 1, saturation: 1, contrast: 1.2, temperature: 0, vignette: .32, grain: .016, sharpen: .45, bloom: .055, ca: .5, shafts: 1, motionBlur: 0,
+    exposure: 1, saturation: 1, contrast: 1.32, temperature: 0, vignette: .32, grain: .016, sharpen: .45, bloom: .055, ca: .5, shafts: 1, contact: 1, motionBlur: 0,
     visorFrost: 0, damage: 0, heatHaze: 0, fade: 0, fadeColor: [0.02, 0.014, 0.01], dof: { on: false, focus: 5, aperture: .5 },
   };
   const expo = [RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })];
@@ -357,7 +372,7 @@ export async function createPost(G) {
       mb: mk(MB_FRAG, { uColor: u(null), uAmt: u(0) }),
       dofPre: mk(DOFPRE_FRAG, { uColor: u(null), uTexel: v2(), uDof: u(new THREE.Vector3()) }), dof: mk(DOF_FRAG, { uTex: u(null), uAspect: u(1), uDof: u(new THREE.Vector3()) }, { DOF_N: tier.dof }), dofMix: mk(DOFMIX_FRAG, { uColor: u(null), uTex: u(null), uDof: u(new THREE.Vector3()) }),
     };
-    if (tier.ao) { M.ao = mk(AO_FRAG, { uTexel: v2() }, { AO_SLICES: tier.ao[0], AO_STEPS: tier.ao[1] }); M.aoBlur = mk(AOBLUR_FRAG, { uAO: u(null), uTexel: v2() }); }
+    if (tier.ao) { M.ao = mk(AO_FRAG, { uTexel: v2(), uSunV: u(new THREE.Vector4()) }, { AO_SLICES: tier.ao[0], AO_STEPS: tier.ao[1], CONTACT: tier.contact }); M.aoBlur = mk(AOBLUR_FRAG, { uAO: u(null), uTexel: v2() }); }
     if (tier.shafts) M.shaft = mk(SHAFT_FRAG, { uSun: v2() }, { SH_N: tier.shafts });
   }
   const buf = new THREE.Vector2();
@@ -369,26 +384,32 @@ export async function createPost(G) {
     T.scene = RT(W, H, { depthBuffer: true, depthTexture: depth, samples: tier.msaa, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); shared.uDepth.value = depth;
     T.color = RT(W, H);
     if (tier.taa) T.hist = [RT(W, H), RT(W, H)];
-    if (tier.ao) { const o = { format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }; T.ao = [RT(Math.ceil(W / 2), Math.ceil(H / 2), o), RT(Math.ceil(W / 2), Math.ceil(H / 2), o)]; }
+    if (tier.ao) { const o = { format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }; T.ao = [RT(Math.ceil(W / 2), Math.ceil(H / 2), o), RT(Math.ceil(W / 2), Math.ceil(H / 2), o)]; }
     if (tier.shafts) T.shaft = RT(W / 4, H / 4, { type: THREE.UnsignedByteType, format: THREE.RedFormat });
-    T.bloom = []; let w = W, h = H; for (let i = 0; i < tier.bloom; i++) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); T.bloom.push(RT(w, h)); }
+    T.bloom = []; let w = tier.b0 ? W >> 1 : W, h = tier.b0 ? H >> 1 : H; for (let i = 0; i < tier.bloom; i++) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); T.bloom.push(RT(w, h)); }
     reset = true;
   }
 
   const projBase = new THREE.Matrix4(), prevVP = new THREE.Matrix4(), curVP = new THREE.Matrix4(), rotV = new THREE.Matrix4(), camPos = new THREE.Vector3(), prevCam = new THREE.Vector3(), dynPrev = new THREE.Vector3(), dynPos = new THREE.Vector3(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3(), prevFwd = new THREE.Vector3();
 
   // --- dynamic resolution, by wall clock
-  const steps = [1, .86, .74, .64, .55]; let si = 0, ema = 0, lastT = 0, hold = 0, good = 0, upWait = 8, triedUp = -1e9;
+  const steps = [1, .86, .74, .64, .55], times = new Float32Array(41); let si = 0, tn = 0, ema = 0, lastT = 0, hold = 3, good = 0, slow = 0, upWait = 8, triedUp = -1e9;
   const drs = !G.shot && !G.params.has('nodrs');
-  function dynRes() {
+  for (const e of ['ready', 'resume']) G.events.on(e, () => { hold = 3; lastT = tn = 0; }); // compiles and uploads are not a frame rate
+  function dynRes() { // median of the last frames, so single shader or GC spikes never cost sharpness
     if (!drs || document.hidden || G.paused) { lastT = 0; return; }
-    const now = performance.now(), ms = now - lastT; lastT = now; if (ms > 250 || ms <= 0) return;
-    ema = ema ? ema + (ms - ema) * .05 : ms; hold -= ms / 1000;
-    if (hold > 0) return;
-    if (ema > 21.5 && si < steps.length - 1) { if (now - triedUp < 6000) upWait = Math.min(upWait * 2, 120); si++; apply(); good = 0; }
-    else if (ema < 17.6 && si > 0) { good += ms / 1000; if (good > upWait) { good = 0; si--; triedUp = now; apply(); } } else good = 0;
+    const now = performance.now(), ms = now - lastT, first = !lastT; lastT = now; if (first || ms > 250 || ms <= 0) return;
+    if (hold > 0) { hold -= ms / 1000; tn = 0; return; }
+    times[tn % 41] = ms; if (++tn < 41) return;
+    if (tn % 8 === 0) ema = times.slice().sort()[20];
+    if (!ema) return;
+    if (ema > 21.5) {
+      good = 0;
+      if (si < steps.length - 1) { if (now - triedUp < 6000) upWait = Math.min(upWait * 2, 120); si++; apply(); }
+      else if ((slow += ms / 1000) > 5) { slow = -30; G.events.emit('slow', ema); }
+    } else { slow = Math.min(slow, 0); if (ema < 17.6 && si > 0) { good += ms / 1000; if (good > upWait) { good = 0; si--; triedUp = now; apply(); } } else good = 0; }
   }
-  function apply() { G.resScale = steps[si]; hold = 2.5; ema = 0; G.resize?.(); }
+  function apply() { G.resScale = steps[si]; hold = 1.2; ema = tn = 0; G.resize?.(); }
 
   function render(dt) {
     dynRes(); targets();
@@ -413,6 +434,7 @@ export async function createPost(G) {
     const old = ei; ei ^= 1; shared.uExpo.value = expo[old].texture;
     let src = T.scene;
     if (tier.ao) {
+      tmp.copy(G.sun.dir).transformDirection(cam.matrixWorldInverse); M.ao.uniforms.uSunV.value.set(tmp.x, tmp.y, tmp.z, G.sun.light?.intensity > .01 ? .85 * state.contact * sat(G.sun.dir.y * 12) : 0);
       M.ao.uniforms.uTexel.value.set(1 / T.ao[0].width, 1 / T.ao[0].height); draw(M.ao, T.ao[0]);
       M.aoBlur.uniforms.uAO.value = T.ao[0].texture; M.aoBlur.uniforms.uTexel.value.set(1 / T.ao[0].width, 1 / T.ao[0].height); draw(M.aoBlur, T.ao[1]);
     }
@@ -422,7 +444,7 @@ export async function createPost(G) {
       m.uDynDelta.value.subVectors(dynPos, dynPrev); if (m.uDynDelta.value.lengthSq() > 9) m.uDynDelta.value.set(0, 0, 0);
       draw(M.taa, a); src = a;
     }
-    M.resolve.uniforms.uColor.value = src.texture; M.resolve.uniforms.uSharp.value = state.sharpen; draw(M.resolve, T.color);
+    M.resolve.uniforms.uColor.value = src.texture; M.resolve.uniforms.uSharp.value = tier.taa ? state.sharpen : 0; draw(M.resolve, T.color);
     let col = T.color;
     if (G.fx?.render) { try { G.fx.render(renderer, T.color, T.scene.depthTexture); } catch (e) { if (!render.err) { render.err = 1; console.error('[post] fx.render', e); } } renderer.autoClear = false; }
     // --- optional lens effects
@@ -436,9 +458,9 @@ export async function createPost(G) {
       const o = swap(); M.dofMix.uniforms.uColor.value = col.texture; M.dofMix.uniforms.uTex.value = T.dof[1].texture; draw(M.dofMix, o); col = o;
     }
     // --- bloom
-    let inp = col; T.bloom.forEach((t, i) => { const m = M.down.uniforms; m.uTex.value = inp.texture; m.uTexel.value.set(1 / inp.width, 1 / inp.height); m.uFirst.value = i ? 0 : 1; draw(M.down, t); inp = t; });
+    let inp = col; T.bloom.forEach((t, i) => { const m = M.down.uniforms; m.uTex.value = inp.texture; const k = !i && tier.b0 ? 2 : 1; m.uTexel.value.set(k / inp.width, k / inp.height); m.uFirst.value = i ? 0 : 1; draw(M.down, t); inp = t; });
     // --- exposure
-    M.lum.uniforms.uTex.value = T.bloom[Math.min(2, T.bloom.length - 1)].texture; draw(M.lum, lumRT);
+    M.lum.uniforms.uTex.value = T.bloom[tier.b0 ? 1 : 2].texture; draw(M.lum, lumRT);
     M.adapt.uniforms.uPrev.value = expo[old].texture; M.adapt.uniforms.uRate.value.set(1 - Math.exp(-dt * 2.2), 1 - Math.exp(-dt * .9), G.shot || frame < 4 ? 1 : 0, 0); draw(M.adapt, expo[ei]); shared.uExpo.value = expo[ei].texture;
     for (let i = T.bloom.length - 1; i > 0; i--) { const m = M.up.uniforms; m.uTex.value = T.bloom[i].texture; m.uTexel.value.set(1 / T.bloom[i].width, 1 / T.bloom[i].height); m.uMix.value = i > 3 ? .62 : .52; draw(M.up, T.bloom[i - 1]); }
     // --- shafts
@@ -455,7 +477,7 @@ export async function createPost(G) {
     }
     // --- composite
     const f = M.final.uniforms, s = state;
-    f.uColor.value = col.texture; f.uBloom.value = T.bloom[0].texture; f.uBlur.value = T.bloom[2].texture; f.uShaft.value = T.shaft?.texture ?? null; f.uRes.value.set(W, H);
+    f.uColor.value = col.texture; f.uBloom.value = T.bloom[0].texture; f.uBlur.value = T.bloom[tier.b0 ? 1 : 2].texture; f.uShaft.value = T.shaft?.texture ?? null; f.uRes.value.set(W, H);
     f.uA.value.set(s.exposure, s.saturation, s.vignette, G.params.has('nograin') ? 0 : s.grain); f.uB.value.set(sat(s.visorFrost), sat(s.damage) * (.8 + .2 * Math.sin(G.time.elapsed * 7)), s.heatHaze, sat(s.fade));
     f.uD.value.set(s.bloom, s.ca, sh > .004 ? sh : 0, G.time.elapsed % 1000); f.uGrade.value.set(s.contrast, s.temperature, 0, 0); f.uFadeCol.value.set(...s.fadeColor);
     draw(M.final, null);
@@ -464,7 +486,7 @@ export async function createPost(G) {
   }
 
   materials();
-  G.events.on('quality', q => { tier = TIERS[q] ?? tier; materials(); for (const k in T) (Array.isArray(T[k]) ? T[k] : [T[k]]).forEach(t => { t?.depthTexture?.dispose(); t?.dispose(); }); T = {}; W = 0; si = 0; G.resScale = 1; });
+  G.events.on('quality', q => { tier = TIERS[q] ?? tier; materials(); for (const k in T) (Array.isArray(T[k]) ? T[k] : [T[k]]).forEach(t => { t?.depthTexture?.dispose(); t?.dispose(); }); T = {}; W = 0; si = 0; G.resScale = 1; hold = 3; ema = tn = 0; });
   return {
     state, render, update() {}, resize() { },
     set(o) { for (const k in o) if (k === 'dof') Object.assign(state.dof, o.dof); else if (o[k] !== undefined) state[k] = o[k]; },

@@ -288,12 +288,15 @@ def bolt(r=.012, h=.006):
     p = lathe([(r, 0), (r, h*.6), (r*.75, h), (0, h)], 6, crease=20, edge={1}); return p
 
 # ---------- scene accumulator ----------
+# parts smaller than this (metres, bounding diagonal) go to a separate '<group>_s' node that world.js drops with distance
+SPLIT = dict(ext_main=.42, ext_gh=.42, ext_kit=.42, int_hab=.34, int_ws=.34, int_gh=.34)
 class Scene:
     def __init__(s): s.b = {}; s.anchors = {}; s.pivot = {}; s.charts = []; s.meta = {}
     def add(s, group, mat, part, col='#d9d2c4', rough=.6, metal=0., pat=0., dust=1., edge=1., chart=None, uvs=None):
         """chart=True registers a lightmap chart when the part has L coords"""
         P, F = part.P, part.F
         if len(F) == 0: return
+        if group in SPLIT and mat in ('solid', 'fabric') and np.linalg.norm(np.ptp(P, axis=0)) < SPLIT[group]: group += '_s'
         fn = np.cross(P[F[:, 1]]-P[F[:, 0]], P[F[:, 2]]-P[F[:, 0]]); ar = np.linalg.norm(fn, axis=1); ok = ar > 1e-10; F, fn = F[ok], fn[ok]
         fl = (fn*part.N[F].sum(1)).sum(1) < 0; F = F.copy(); F[fl] = F[fl][:, [0, 2, 1]]
         n = len(P); c = np.c_[np.tile(hexc(col), (n, 1)), part.E*edge]; m = np.tile([rough, metal, pat, dust], (n, 1)); b = s.b.setdefault((group, mat), [])

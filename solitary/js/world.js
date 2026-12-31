@@ -158,9 +158,10 @@ export async function createWorld(G) {
     A.gltf('models/station.glb'), tex('detail', { repeat: true }), tex('int_c', { srgb: true, flipY: false }), tex('int_n', { flipY: false }), tex('int_m', { flipY: false }),
     tex('ext_c', { srgb: true, flipY: false }), tex('ext_n', { flipY: false }), tex('ext_m', { flipY: false }), tex('decals', { srgb: true, flipY: false }), tex('fabric_n', { repeat: true }),
     tex('solar_c', { srgb: true, flipY: false }), tex('leaf', { srgb: true, flipY: false }), tex('lm_a', { flipY: false, aniso: 2 }), tex('lm_d', { flipY: false, aniso: 2 })]);
-  const root = new THREE.Group(); root.name = 'station';
-  const src = gl.scene; src.updateMatrixWorld(true);
-  const meta = gl.scene.userData ?? {};
+  const root = new THREE.Group(); root.name = 'station'; const ROOMG = { hab: 'int_hab', airlock: 'int_hab', workshop: 'int_ws', greenhouse: 'int_gh' };
+  const src = gl.scene, meta = gl.scene.userData ?? {}; // the extra file holds everything that has no baked light
+  try { const x = (await A.gltf('models/station_extra.glb')).scene; meta.eaves = x.userData?.eaves; for (const n of [...x.children]) if (n.name !== 'anchors') src.add(n); } catch (e) { console.warn('[world] extra', e.message); }
+  src.updateMatrixWorld(true);
   const W = { root, meta, state: {}, onScreens: null, indoors: false, room: null };
 
   /* ---------------------------------------------------------------- screens ---------------------------------------------- */
@@ -171,7 +172,7 @@ export async function createWorld(G) {
   const white = new THREE.DataTexture(new Uint8Array([200, 200, 200, 255]), 1, 1); white.needsUpdate = true;
   const U = {
     tDetail: { value: detail }, uS: { value: new THREE.Vector4(0, 1, 0, 0) }, uLamp: { value: new THREE.Vector4(1, 0, 1.2, 0) }, uDay: { value: new THREE.Color(.5, .4, .25) }, uDayDir: { value: new V3() },
-    uGlow: { value: new Float32Array(12).fill(1) }, uTear: { value: new THREE.Vector4(...(meta.tear ?? [0, 0, 1, 1])) }, uTearOpen: { value: 1 }, uGrow: { value: new THREE.Color(1, .72, .96) }, uDustC: { value: new THREE.Color(.43, .222, .105) },
+    uGlow: { value: new Float32Array(12).fill(1) }, uTear: { value: new THREE.Vector4(...(meta.tear ?? [0, 0, 1, 1])) }, uTearOpen: { value: 1 }, uGrow: { value: new THREE.Color(1, .56, .88) }, uDustC: { value: new THREE.Color(.41, .242, .136) },
     tLmA: { value: lmA ?? white }, tLmD: { value: lmD ?? white }, tC: { value: null }, tM: { value: null }, tFab: { value: fab },
   };
   const mats = [], envInt = [];
@@ -215,12 +216,22 @@ export async function createWorld(G) {
   const decal = inside => { const m = sMat('decal' + (inside ? 'I' : 'E'), [...(inside ? N : E), 'S_UV', 'S_NOWEAR'], { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, { tC: dec });
     const o = m.onBeforeCompile; m.onBeforeCompile = s => { o(s); s.fragmentShader = s.fragmentShader.replace('uniform sampler2D tDetail;', 'uniform sampler2D tDetail; uniform sampler2D tC;').replace('float sPaint', 'vec4 dcl = texture2D(tC, vSUv); sCol *= dcl.rgb; diffuseColor.a *= dcl.a * sMt; sMt = 0.0; float sPaint'); }; return m; };
   M.decal = decal(false); M.decalI = decal(true);
+  // ground sheets fade into the terrain: noise-eaten alpha from the edge attribute
+  const ground = (name, alpha) => { const m = sMat(name, [...E, 'S_SOIL', 'S_NOWEAR'], { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { normal: `normal = sBump(normal, -vViewPosition, sTri(1.6).g, 0.03);` });
+    const o = m.onBeforeCompile; m.onBeforeCompile = s => { o(s); s.fragmentShader = s.fragmentShader.replace('float sPaint', alpha + '\nfloat sPaint').replace('diffuseColor.rgb *= sCol;', 'diffuseColor.rgb *= sCol * gK;'); }; return m; };
+  M.drift = ground('drift', 'float gK = 0.93 + 0.14 * sDetL.g; { float n = sDet.g * 0.6 + sDetL.g * 0.5 - 0.5; diffuseColor.a *= smoothstep(0.06, 0.62, sEdge + n * 0.55 * (1.0 - sEdge)) * 0.96; }');
+  M.crater = ground('crater', 'float e_ = sEdge * 2.0 - 1.0, n_ = sDet.g * 0.6 + sDetL.g * 0.5 - 0.5; float gK = e_ < 0.0 ? mix(1.0, 0.42, smoothstep(0.0, 0.8, -e_)) : 1.10 - 0.25 * smoothstep(0.55, 0.9, sDet.g); diffuseColor.a *= smoothstep(0.04, 0.55, abs(e_) + n_ * 0.6 * (1.0 - abs(e_)) + (e_ < 0.0 ? 0.5 : 0.0)) * 0.92;');
+  M.proxy = new THREE.MeshBasicMaterial({ name: 'st_proxy', colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+  const uCard = { value: new V3(0, 0, 0) }, cardC = { value: new THREE.Color() };
+  M.card = new THREE.ShaderMaterial({ name: 'st_card', side: THREE.DoubleSide, uniforms: { u: uCard, c: cardC }, vertexShader: 'uniform vec3 u; varying float vY; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); float on = w.x < -6.0 ? u.y : u.x; vY = clamp((w.y - 1.8) / 0.8, 0.0, 1.0); gl_Position = on > 0.5 ? projectionMatrix * viewMatrix * w : vec4(2.0, 2.0, 2.0, 1.0); }', fragmentShader: 'uniform vec3 c; varying float vY; void main(){ gl_FragColor = vec4(c * (0.55 + 0.6 * vY), 1.0); }' });
   const membFrag = side => `{
     float th = atan(vWP.z, vWP.y - 0.7), hx = abs(fract((vWP.x - 6.4) / 1.5 + 0.5) - 0.5) * 1.5;
     float rib = smoothstep(0.02, 0.10, hx), low = smoothstep(1.62, 0.75, abs(th));
     float bars = exp(-pow((abs(th) - 0.62) / 0.34, 2.0));
-    vec3 lamp = uGrow * (0.05 + 0.24 * bars + 0.05 * low) * (0.8 + 0.4 * sDetL.g);
-    totalEmissiveRadiance += (lamp * uGlow[3] ${side ? '* 0.55 + uDay * (0.20 + 0.10 * low)' : ''}) * mix(0.45, 1.0, rib);
+    ${side ? 'vec3 lamp = uGrow * (0.05 + 0.24 * bars + 0.05 * low) * (0.8 + 0.4 * sDetL.g);' : `float bed = smoothstep(0.35, 0.9, sin((vWP.x - 7.1) * 1.698) + 0.9), top = 1.38 + 0.34 * (sDetL.g - 0.5) + 0.10 * sin(vWP.x * 9.0) * sDet.g;
+    float sil = mix(1.0, 0.22, bed * smoothstep(top + 0.10, top - 0.10, vWP.y));
+    vec3 lamp = uGrow * vec3(1.0, 0.72, 0.92) * (0.016 + 0.15 * bars * bars * bars) * (0.75 + 0.5 * sDetL.g) * sil;`}
+    totalEmissiveRadiance += (lamp * uGlow[3] ${side ? '* 0.55 + uDay * (0.115 + 0.05 * low)' : ''}) * mix(0.45, 1.0, rib);
   }`;
   M.membrane = sMat('membrane', [...E, 'S_TEAR', 'S_NOWEAR'], { transparent: true, opacity: .86 }, { frag: membFrag(0) });
   M.membraneI = sMat('membraneI', [...N, 'S_TEAR', 'S_NOWEAR'], {}, { frag: membFrag(1) });
@@ -242,29 +253,33 @@ export async function createWorld(G) {
     for (const o of ms) {
       const mn = o.material.name; o.material = matFor(n.name, mn); o.userData.mat = mn;
       const see = ['glass', 'decal', 'glow', 'screen', 'membrane', 'membraneI', 'paint'].includes(mn);
-      o.receiveShadow = !['glow', 'glass'].includes(mn); o.castShadow = !see && !['int_hab', 'int_ws', 'cables'].includes(n.name) || mn === 'membrane'; if (mn === 'panelP') o.castShadow = false;
+      o.receiveShadow = !['glow', 'glass'].includes(mn); const int_ = INT.test(n.name), gn = n.name;
+      o.castShadow = mn === 'proxy' || !see && !['panelE', 'panelP', 'drift', 'crater', 'card', 'soil', 'fabricE', 'panelI', 'solidL'].includes(mn) && !['cables', 'pad', 'ext_main_s', 'ext_gh', 'mast_guys', 'dmg_skin', 'dmg_shards'].includes(gn) && !(int_ && (gn.endsWith('_s') || mn !== 'solid')); // the hull casts through a stand-in
+      o.userData.shadowCascades = mn === 'proxy' ? 15 : int_ ? 0 : gn === 'mast' || gn === 'oven' ? 7 : gn.startsWith('door') || gn === 'ext_main' ? 1 : 3; if (mn === 'proxy') o.receiveShadow = false; if (mn === 'drift' || mn === 'crater') o.renderOrder = -1;
       if (mn === 'glass') o.renderOrder = 3; if (mn === 'membrane') o.renderOrder = 2; if (mn === 'decal') o.renderOrder = 1;
     }
   }
   const take = n => { const g = groups[n]; if (g) src.remove(g); return g?.children.map(m => ({ m, geo: floatGeo(m), mat: m.material, name: m.userData.mat })) ?? []; };
   const o4 = new THREE.Object3D();
   // berm
-  for (const [k, f] of [['bag', 0], ['bag2', 1]]) for (const { geo, mat } of take(k)) {
-    const list = [...(meta.bags ?? []).filter(b => b[5] === f), ...(meta.padbags ?? []).filter(b => b[5] === f).map(b => { const x = b[0] + ORIGIN.pad[0], z = b[2] + ORIGIN.pad[2]; return [x, b[1] + (G.terrain?.height(x, z) ?? 0), z, b[3], b[4]]; })];
-    const im_ = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((b, i) => { o4.position.set(b[0], b[1], b[2]); o4.rotation.set(0, b[3], 0); o4.scale.setScalar(b[4]); o4.updateMatrix(); im_.setMatrixAt(i, o4.matrix); im_.setColorAt?.(i, new THREE.Color().setHSL(.07, .1, .42 + .16 * ((i * 7919) % 97) / 97)); });
-    im_.castShadow = im_.receiveShadow = true; root.add(im_);
-  }
+  // two shapes, six neighbourhoods; far ones swap to a 30-triangle bag, which is also the only thing that casts
+  const bagSets = []; { const lo = take('bag_lo')[0], hi = [take('bag')[0], take('bag2')[0]], all = [...(meta.bags ?? []).map(b => [...b]), ...(meta.padbags ?? []).map(b => { const x = b[0] + ORIGIN.pad[0], z = b[2] + ORIGIN.pad[2]; return [x, b[1] + (G.terrain?.height(x, z) ?? 0), z, b[3], b[4], b[5]]; })];
+    const zone = b => b[0] < -30 ? 5 : b[0] > 6.4 ? (b[2] > 0 ? 0 : 1) : b[0] < -6.4 ? 2 : b[2] > 0 ? 3 : 4, cl = new THREE.Color();
+    const mk = (geo, mat, list, tint) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((b, i) => { o4.position.set(b[0], b[1], b[2]); o4.rotation.set(0, b[3], 0); o4.scale.setScalar(b[4]); o4.updateMatrix(); m.setMatrixAt(i, o4.matrix); if (tint) m.setColorAt(i, cl.setHSL(.07, .06, .44 + .16 * ((i * 7919) % 97) / 97)); }); m.computeBoundingSphere(); root.add(m); return m; };
+    for (let z = 0; z < 6; z++) { const L = all.filter(b => zone(b) === z); if (!L.length) continue; const set = { hi: [], lo: null, c: null }; for (const f of [0, 1]) { const l = L.filter(b => b[5] === f); if (l.length && hi[f]) { const m = mk(hi[f].geo, hi[f].mat, l, true); m.castShadow = !lo; m.receiveShadow = true; m.name = 'bags'; set.hi.push(m); } }
+      if (lo) { set.lo = mk(lo.geo, M.proxy, L, true); set.mat = lo.mat; set.lo.castShadow = true; set.lo.userData.shadowCascades = 3; set.lo.receiveShadow = true; set.lo.name = 'bags_lo'; } set.c = (set.lo ?? set.hi[0]).boundingSphere; bagSets.push(set); } }
   // solar field
   const gy = (x, z) => { try { return G.terrain?.height(x, z) ?? 0; } catch { return 0; } };
   const PANELS = [...Array(8)].map((_, i) => { const x = -12 + (i % 4) * 8, z = i < 4 ? -28 : -36, r = k => { const s = Math.sin((i + 1) * 91.7 + k * 47.3) * 43758.5; return s - Math.floor(s); };
     const side = i % 3, sx = x + (r(1) - .5) * 3.4, sz = z + (r(2) - .5) * 3.0; // how the shock left it: on its back, on its face, on one edge
     const e = [new THREE.Euler(-1.62 + r(5) * .1, r(3) * 6.3, .06, 'YXZ'), new THREE.Euler(1.02 + r(5) * .08, r(3) * 6.3, -.05, 'YXZ'), new THREE.Euler(.12, r(3) * 6.3, 1.50, 'YXZ')][side], h = [.80, .34, 1.02][side];
     return { ok: { p: new V3(x, gy(x, z), z), q: new THREE.Quaternion() }, sc: { p: new V3(sx, gy(sx, sz) + h, sz), q: new THREE.Quaternion().setFromEuler(e) }, k: 0, kt: 0, d: .8, dt: .8 }; });
-  inst.panel = take('panel').map(({ geo, mat, name }) => { const m = new THREE.InstancedMesh(geo, mat, 8); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.shadowFar = true; geo.setAttribute('aDust', new THREE.InstancedBufferAttribute(new Float32Array(8), 1)); m.name = 'panels_' + name; root.add(m); return m; });
-  function layPanels() { PANELS.forEach((p, i) => { const t = p.k * p.k * (3 - 2 * p.k); o4.position.lerpVectors(p.sc.p, p.ok.p, t); o4.position.y += Math.sin(t * Math.PI) * .35; o4.quaternion.slerpQuaternions(p.sc.q, p.ok.q, t); o4.scale.setScalar(1); o4.updateMatrix(); for (const m of inst.panel) { m.setMatrixAt(i, o4.matrix); m.geometry.attributes.aDust.array[i] = p.d; m.instanceMatrix.needsUpdate = m.geometry.attributes.aDust.needsUpdate = true; } }); }
+  inst.panel = take('panel').map(({ geo, mat, name }) => { const m = new THREE.InstancedMesh(geo, mat, 8); m.castShadow = false; m.receiveShadow = true; geo.setAttribute('aDust', new THREE.InstancedBufferAttribute(new Float32Array(8), 1)); m.name = 'panels_' + name; root.add(m); return m; });
+  const panelLo = take('panel_lo').map(({ geo }) => { const m = new THREE.InstancedMesh(geo, M.proxy, 8); m.castShadow = m.receiveShadow = true; m.userData.shadowCascades = 7; m.userData.shadowFar = true; geo.setAttribute('aDust', new THREE.InstancedBufferAttribute(new Float32Array(8), 1)); m.name = 'panels_lo'; root.add(m); return m; }); if (!panelLo.length) for (const m of inst.panel) m.castShadow = true;
+  function layPanels() { PANELS.forEach((p, i) => { const t = p.k * p.k * (3 - 2 * p.k); o4.position.lerpVectors(p.sc.p, p.ok.p, t); o4.position.y += Math.sin(t * Math.PI) * .35; o4.quaternion.slerpQuaternions(p.sc.q, p.ok.q, t); o4.scale.setScalar(1); o4.updateMatrix(); for (const m of [...inst.panel, ...panelLo]) { m.setMatrixAt(i, o4.matrix); m.geometry.attributes.aDust.array[i] = p.d; m.instanceMatrix.needsUpdate = m.geometry.attributes.aDust.needsUpdate = true; } }); for (const m of [...inst.panel, ...panelLo]) m.computeBoundingSphere(); }
   // crops
   const TR = meta.troughs ?? [], ROW = 9, COL = 3, PER = ROW * COL, crop = {};
-  for (const k of ['lettuce', 'amaranth', 'seedling', 'dead', 'bean']) for (const { geo, mat } of take('plant_' + k)) { const m = new THREE.InstancedMesh(geo, mat, 6 * PER); m.count = 0; m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false; m.name = 'crop_' + k; crop[k] = m; root.add(m); m.setColorAt(0, new THREE.Color(1, 1, 1)); }
+  for (const k of ['lettuce', 'amaranth', 'seedling', 'dead', 'bean']) for (const { geo, mat } of take('plant_' + k)) { const m = new THREE.InstancedMesh(geo, mat, 6 * PER); m.count = 0; m.castShadow = false; m.receiveShadow = true; m.frustumCulled = true; m.name = 'crop_' + k; crop[k] = m; root.add(m); m.setColorAt(0, new THREE.Color(1, 1, 1)); }
   const PL = [...Array(6)].map(() => ({ g: 0, t: 0, seen: false })), cTmp = new THREE.Color();
   function layCrops() {
     const n = { lettuce: 0, amaranth: 0, seedling: 0, dead: 0, bean: 0 };
@@ -273,7 +288,7 @@ export async function createWorld(G) {
         const x = t.x + ((j % ROW + .5) / ROW - .5) * t.l + (h(1) - .5) * .06, z = t.z + ((Math.floor(j / ROW) + .5) / COL - .5) * t.w * .92 + (h(2) - .5) * .05; let k, s;
         if (g < .02) { if ((i === 0 || i === 3) && j < ROW) { k = 'bean'; s = .75 + h(3) * .35; } else { if (h(4) < .45) continue; k = 'dead'; s = .7 + h(3) * .6; } } else if (g < .22) { k = 'seedling'; s = .5 + g * 4 + h(3) * .4; } else { k = red ? 'amaranth' : 'lettuce'; s = (.28 + .82 * clamp((g - .15) / .85)) * (.85 + h(3) * .32); }
         const m = crop[k]; if (!m) continue; o4.position.set(x, t.y, k === 'bean' ? t.z - Math.sign(t.z) * -.12 : z); o4.rotation.set((h(5) - .5) * .16, h(6) * 6.3, (h(7) - .5) * .16); o4.scale.setScalar(s); o4.updateMatrix(); m.setMatrixAt(n[k], o4.matrix); m.setColorAt(n[k], k === 'bean' ? cTmp.setRGB(1.05, .62, .35) : cTmp.setScalar(.85 + h(8) * .3)); n[k]++; } });
-    for (const k in crop) { crop[k].count = n[k]; crop[k].instanceMatrix.needsUpdate = true; if (crop[k].instanceColor) crop[k].instanceColor.needsUpdate = true; }
+    for (const k in crop) { crop[k].count = n[k]; crop[k].computeBoundingSphere(); crop[k].instanceMatrix.needsUpdate = true; if (crop[k].instanceColor) crop[k].instanceColor.needsUpdate = true; }
   }
   // kits with their own ground height
   const padY = gy(...[ORIGIN.pad[0], ORIGIN.pad[2]]); groups.pad?.position.set(ORIGIN.pad[0], padY + .045, ORIGIN.pad[2]);
@@ -281,17 +296,18 @@ export async function createWorld(G) {
   for (const k of ['mast', 'mast_base', 'mast_guys']) groups[k]?.position.set(ORIGIN.mast[0], gy(ORIGIN.mast[0], ORIGIN.mast[2]) + (k === 'mast' ? .14 : 0), ORIGIN.mast[2]);
   if (groups.anemo) W.rotor = groups.anemo;
   // cable runs follow the ground
-  for (const m of groups.cables?.children ?? []) { m.geometry = floatGeo(m); m.position.set(0, 0, 0); m.quaternion.identity(); m.scale.setScalar(1); const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + gy(p.getX(i), p.getZ(i))); m.geometry.computeBoundingSphere(); m.updateMatrix(); }
+  for (const m of [...(groups.cables?.children ?? []), ...(groups.drifts?.children ?? [])]) { m.geometry = floatGeo(m); m.position.set(0, 0, 0); m.quaternion.identity(); m.scale.setScalar(1); const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + gy(p.getX(i), p.getZ(i))); m.geometry.computeBoundingSphere(); m.updateMatrix(); }
   while (src.children.length) root.add(src.children[0]);
   const dyn = new Set(['mast', 'anemo', 'door_outer_L', 'door_outer_R', 'door_inner_L', 'door_inner_R']);
   root.traverse(o => { if (!o.isInstancedMesh) { o.updateMatrix(); } o.matrixAutoUpdate = false; }); for (const k of dyn) if (groups[k]) groups[k].matrixAutoUpdate = true;
   G.scene.add(root); root.updateMatrixWorld(true);
 
   // soft pools of light on the ground at night: additive, no real lights
-  const pool = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 2, 64, 64, 63); r.addColorStop(0, '#fff'); r.addColorStop(.25, '#8a8a8a'); r.addColorStop(.6, '#262626'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  const pool = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 2, 64, 64, 63); for (let i = 0; i <= 12; i++) { const u = i / 12, v = Math.round(255 * Math.exp(-4.2 * u * u) * (1 - u ** 3) ** 2); r.addColorStop(u, `rgb(${v},${v},${v})`); } g.fillStyle = r; g.fillRect(0, 0, 128, 128);
     const list = []; for (const f of meta.floods ?? []) list.push([f[0] + f[3] * 4.2, f[2] + f[5] * 4.2, 6.2, 5.0, Math.atan2(f[3], f[5]), [.36, .235, .135], 0]); list.push([0, 10.4, 3.4, 3.8, 0, [.34, .235, .145], 0]);
     for (let i = 0; i < 4; i++) for (const s of [-1, 1]) list.push([7.9 + i * 3, s * 4.0, 2.6, 2.0, 0, [.15, .060, .066], 1]); for (let i = 0; i < 16; i++) { const a = i * 22.5 * DEG; list.push([ORIGIN.pad[0] + Math.sin(a) * 11.35, ORIGIN.pad[2] + Math.cos(a) * 11.35, 1.5, 1.5, 0, [.055, .062, .05], 2]); }
-    const pos = [], uv = [], col = [], ch = [], ix = []; for (const [x, z, w, d, yaw, k, c_] of list) { const o = pos.length / 3; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const lx = a * w, lz = b * d, X = x + lx * Math.cos(yaw) + lz * Math.sin(yaw), Z = z - lx * Math.sin(yaw) + lz * Math.cos(yaw); pos.push(X, gy(X, Z) + (c_ === 2 ? .10 : .05), Z); uv.push(a * .5 + .5, b * .5 + .5); col.push(...k); ch.push(c_); } ix.push(o, o + 2, o + 1, o, o + 3, o + 2); }
+    for (const [x, z, nx, nz] of meta.eaves ?? []) list.push([x + nx * 1.5, z + nz * 1.5, 2.7, 2.3, Math.atan2(nx, nz), [.17, .122, .070], 0]);
+    const pos = [], uv = [], col = [], ch = [], ix = [], q = 7; for (const [x, z, w, d, yaw, k, c_] of list) { const o = pos.length / 3; for (let j = 0; j <= q; j++) for (let i = 0; i <= q; i++) { const a = i / q * 2 - 1, b = j / q * 2 - 1, lx = a * w, lz = b * d, X = x + lx * Math.cos(yaw) + lz * Math.sin(yaw), Z = z - lx * Math.sin(yaw) + lz * Math.cos(yaw); pos.push(X, gy(X, Z) + (c_ === 2 ? .10 : .06), Z); uv.push(a * .5 + .5, b * .5 + .5); col.push(...k); ch.push(c_); if (i < q && j < q) { const n = o + j * (q + 1) + i; ix.push(n, n + q + 1, n + 1, n + 1, n + q + 1, n + q + 2); } } }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('aC', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('aCh', new THREE.Float32BufferAttribute(ch, 1)); geo.setIndex(ix);
     const m = new THREE.ShaderMaterial({ name: 'st_pool', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, uniforms: { t: { value: new THREE.CanvasTexture(c) }, k: { value: new V3() } },
       vertexShader: 'attribute vec3 aC; attribute float aCh; varying vec2 vU; varying vec3 vC; uniform vec3 k; void main(){ vU=uv; vC=aC*(aCh<.5?k.x:aCh<1.5?k.y:k.z); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform sampler2D t; varying vec2 vU; varying vec3 vC; void main(){ gl_FragColor=vec4(vC*texture2D(t,vU).r,1.); }' });
@@ -300,6 +316,8 @@ export async function createWorld(G) {
   /* ---------------------------------------------------------------- real lights ------------------------------------------ */
   // one shadowed spot, re-aimed: ceiling key of the room you are in, or the porch flood when you are outside at night
   const key = new THREE.SpotLight(0xfff1dc, 0, 11, 1.18, .85, 1.2); key.name = 'stationKey'; key.castShadow = G.quality !== 'low'; key.shadow.mapSize.set(hq ? 1024 : 512, hq ? 1024 : 512); key.shadow.bias = -.0012; key.shadow.normalBias = .02; key.shadow.camera.near = .25; key.shadow.radius = 3; root.add(key, key.target); key.position.set(0, 3.4, 0);
+  { key.shadow.autoUpdate = false; const kin = new WeakMap(), base = key.shadow.getFrustum(), test = o => { let v = kin.get(o); if (v === undefined) { v = ''; for (let q = o; q; q = q.parent) { if (q === G.player?.object) { v = 'player'; break; } if (/^(int_|door_)/.test(q.name)) { v = q.name; break; } } kin.set(o, v); } return v === 'player' || !!v && (W.indoors ? v === ROOMG[W.room] || W.room === 'airlock' && v.startsWith('door') : false); };
+    key.shadow.getFrustum = () => ({ intersectsObject: o => test(o) && base.intersectsObject(o) }); }
 
   /* ---------------------------------------------------------------- colliders, floors ------------------------------------ */
   const C = G.colliders, box = (x0, y0, z0, x1, y1, z1) => { const c = { type: 'box', min: [Math.min(x0, x1), y0, Math.min(z0, z1)], max: [Math.max(x0, x1), y1, Math.max(z0, z1)], station: true }; C.push(c); return c; };
@@ -387,15 +405,16 @@ export async function createWorld(G) {
   const probes = {}; let probed = false, playerMats = null, curProbe = null;
   function captureProbes() {
     if (probed) return; probed = true; const pm = new THREE.PMREMGenerator(G.renderer), hide = [], bgk = G.scene.background, sm = G.renderer.shadowMap.autoUpdate; const day = U.uDay.value.clone();
-    for (const o of G.scene.children) if (o !== root && !o.isLight && o.visible) { hide.push(o); o.visible = false; } G.scene.background = null; G.renderer.shadowMap.autoUpdate = false; const lp = U.uLamp.value.clone(); U.uLamp.value.set(1, 0, 0, 0); U.uDay.value.setScalar(.25); const kI = key.intensity; key.intensity = 0; const g0 = Float32Array.from(U.uGlow.value); setGlow(1, 0);
+    for (const o of G.scene.children) if (o !== root && !o.isLight && o.visible) { hide.push(o); o.visible = false; } const off = []; root.traverse(o => { if (!o.visible && !/^breach|^mast_guys/.test(o.name)) { off.push(o); o.visible = true; } }); G.scene.background = null; G.renderer.shadowMap.autoUpdate = false; const lp = U.uLamp.value.clone(); U.uLamp.value.set(1, 0, 0, 0); U.uDay.value.setScalar(.25); const kI = key.intensity; key.intensity = 0; const g0 = Float32Array.from(U.uGlow.value); setGlow(1, 0);
     const dc = new THREE.Color(), da = G.renderer.getClearAlpha(); G.renderer.getClearColor(dc); G.renderer.setClearColor(0x0a0806, 1);
     for (const [k, p] of [['hab', [0, 2.1, 0]], ['workshop', [-9, 2.0, 0]], ['greenhouse', [12.7, 2.0, 0]], ['airlock', [0, 2.0, 6]]]) try { probes[k] = pm.fromScene(G.scene, .02, .05, 40, { position: new V3(...p) }).texture; } catch (e) { console.warn('[world] probe', k, e); }
-    G.renderer.setClearColor(dc, da); U.uGlow.value.set(g0); key.intensity = kI; U.uLamp.value.copy(lp); U.uDay.value.copy(day); for (const o of hide) o.visible = true; G.scene.background = bgk; G.renderer.shadowMap.autoUpdate = sm; pm.dispose();
+    G.renderer.setClearColor(dc, da); U.uGlow.value.set(g0); key.intensity = kI; U.uLamp.value.copy(lp); U.uDay.value.copy(day); for (const o of hide) o.visible = true; for (const o of off) o.visible = false; G.scene.background = bgk; G.renderer.shadowMap.autoUpdate = sm; pm.dispose();
   }
   function setProbe(room) { const t = probes[room] ?? null; if (t === curProbe) return; curProbe = t; for (const m of [...envInt, glass, screen]) { m.envMap = t && m !== glass || t && W.indoors ? t : null; } 
     const o = G.player?.object; if (!o) return; if (!playerMats) { playerMats = new Map(); o.traverse(q => { for (const m of [q.material].flat()) if (m?.isMeshStandardMaterial) playerMats.set(m, [m.envMap, m.envMapIntensity]); }); }
     for (const [m, [e]] of playerMats) m.envMap = W.indoors && t ? t : e; }
-  function setGlow(l, night) { const g = U.uGlow.value, e = S.lights < .05 ? 0 : 1; g[0] = g[1] = 1.9 * l; g[2] = 1.9 * l; g[3] = 1.5 * S.grow * l; g[4] = 1.4 * e; g[5] = 1.3 * (e || .6); g[6] = 2.2 * (S.lights < .05 ? .5 + .5 * Math.sin(G.time.elapsed * 3) : S.doorOuter > .1 ? 1 : .12); g[7] = .9 * e; g[8] = (3 + 9 * night) * l; g[9] = (1.2 + 5 * night) * l; g[10] = 2.2 * l; g[11] = T.mast ? 6 * (G.time.elapsed % 2 < .16 ? 1 : .04) : 0; }
+  let nightK = 0;
+  function setGlow(l, night) { nightK = night; const g = U.uGlow.value, e = S.lights < .05 ? 0 : 1; g[0] = g[1] = 1.9 * l; g[2] = 1.9 * l; g[3] = (1.5 - 1.02 * nightK) * S.grow * l; g[4] = 1.4 * e; g[5] = 1.3 * (e || .6); g[6] = 2.2 * (S.lights < .05 ? .5 + .5 * Math.sin(G.time.elapsed * 3) : S.doorOuter > .1 ? 1 : .12); g[7] = .9 * e; g[8] = (3 + 9 * night) * l; g[9] = (1.2 + 5 * night) * l; g[10] = 2.2 * l; g[11] = T.mast ? 6 * (G.time.elapsed % 2 < .16 ? 1 : .04) : 0; }
 
   /* ---------------------------------------------------------------- doors -------------------------------------------------- */
   // one-touch airlock: walk up, it opens; step in, it cycles, then lets you through the other side
@@ -410,6 +429,40 @@ export async function createWorld(G) {
     W.cycled = false; const wo = nO && !(S.doorInner > .05) ? 1 : 0, wi = nI && !(S.doorOuter > .05) ? 1 : 0; if (wo && !T.doorOuter) sfx('door', { pos: p3.set(0, 1.7, 7.6) }); if (wi && !T.doorInner) sfx('door', { pos: p3.set(0, 1.7, 4.4) }); T.doorOuter = wo; T.doorInner = wi;
   }
 
+  /* ---------------------------------------------------------------- visibility -------------------------------------------- */
+  // rooms, small parts and yard kit are switched by what the windows, the doors and the distance let the camera see
+  const WINS = [...[60, 120, 180, 240, 300].map(a => ({ r: 'hab', p: new V3(Math.sin(a * DEG) * 4.95, 2.18, Math.cos(a * DEG) * 4.95), n: new V3(Math.sin(a * DEG), 0, Math.cos(a * DEG)), s: a === 180 ? .8 : .45 })),
+    { r: 'airlock', p: new V3(0, 2.2, 7.6), n: new V3(0, 0, 1), s: .3 }, { r: 'workshop', p: new V3(-8.55, 2.25, 2.45), n: new V3(0, 0, 1), s: .6 }, { r: 'workshop', p: new V3(-12.25, 2.25, 0), n: new V3(-1, 0, 0), s: .75 }, { r: 'greenhouse', p: new V3(18.45, 2.35, 0), n: new V3(1, 0, 0), s: .45 }];
+  const fr = new THREE.Frustum(), prM = new THREE.Matrix4(), sp = new THREE.Sphere(), dV = new V3(), sees = (x, y, z, r) => (sp.center.set(x, y, z), sp.radius = r, fr.intersectsSphere(sp));
+  const show = (k, v) => { const g = groups[k]; if (g && g.visible !== v) g.visible = v; };
+  const through = (x, x1) => { const t = (x - camP.x) / (x1 - camP.x); return t <= 0 || Math.abs(camP.z * (1 - t)) < 1.5; }; // line of sight down the hab axis
+  const REACH = { low: 10, medium: 17 }[G.quality] ?? 22, RK_ = { low: 15, medium: 26 }[G.quality] ?? 34, YARD = ['dmg_skin', 'dmg_shards', 'ext_kit', 'ext_kit_s', 'pad', 'oven', 'mast', 'mast_base', 'mast_guys', 'anemo', 'cables', 'drifts'];
+  let curCast = null;
+  function cull(at, L, night) {
+    prM.multiplyMatrices(G.camera.projectionMatrix, prM.copy(G.camera.matrixWorld).invert()); fr.setFromProjectionMatrix(prM);
+    const v = { hab: false, workshop: false, greenhouse: false }; let detail = true, yard = true; const dSt = Math.hypot(camP.x - clamp(camP.x, -12, 18), camP.z), open = S.doorOuter > .02;
+    if (at) {
+      const h = at === 'airlock' ? 'hab' : at; v[h] = true; const w = sees(-5.3, 1.8, 0, 1.4), e = sees(5.4, 1.8, 0, 1.4);
+      if (h === 'hab') { const shut = at === 'airlock' && S.doorInner < .02; v.workshop = w && !shut; v.greenhouse = e && !shut; } else if (h === 'workshop') { v.hab = camP.x > -6 || w; v.greenhouse = v.hab && e && through(-5.3, 6.4); } else { v.hab = camP.x < 6.4 || e; v.workshop = v.hab && w && through(5.4, -6); }
+      yard = false; for (const q of WINS) if ((q.r === at || v[q.r]) && sees(q.p.x, q.p.y, q.p.z, q.s)) { yard = true; break; } if (open && sees(0, 1.8, 7.7, 1.3)) yard = true;
+    } else {
+      let near = 1e9; for (const q of WINS) { dV.subVectors(camP, q.p); const d = dV.length(); if (d < q.s * RK_ && dV.dot(q.n) > .02 * d && sees(q.p.x, q.p.y, q.p.z, q.s)) { v[q.r === 'airlock' ? 'hab' : q.r] = true; near = Math.min(near, d); } }
+      if (open && camP.z > 7 && sees(0, 1.8, 7.7, 1.3)) { v.hab = true; near = Math.min(near, camP.distanceTo(dV.set(0, 1.8, 7.7)) * .6); if (S.doorInner > .02) v.workshop = v.greenhouse = true; }
+      const gd = Math.hypot(camP.x - clamp(camP.x, 6.4, 18.4), camP.z); if (gd < REACH && sees(12.4, 1.8, 0, 6.6)) { v.greenhouse = true; near = Math.min(near, gd); } detail = near < 9;
+    }
+    for (const [r, g] of [['hab', 'int_hab'], ['workshop', 'int_ws'], ['greenhouse', 'int_gh']]) { show(g, v[r]); show(g + '_s', v[r] && detail); }
+    for (const n of ['L', 'R']) show('door_inner_' + n, v.hab); for (const k in crop) crop[k].visible = v.greenhouse;
+    for (const k of ['breach_0', 'breach_2']) for (const o of ['open', 'patched']) if (groups[`${k}_${o}`]) groups[`${k}_${o}`].visible = (W.state[k] !== 'patched') === (o === 'open') && v[k === 'breach_0' ? 'hab' : 'workshop'];
+    // the skin is translucent: past the reach of the interior it closes up instead of showing an empty tube
+    M.membrane.opacity = v.greenhouse && !at ? .86 : .985;
+    for (const k of YARD) show(k, yard && (k !== 'mast_guys' || S.mast > .98)); show('ext_kit_s', yard && dSt < 34); show('cables', yard && dSt < 90); show('ext_main', yard || !at); show('ext_main_s', yard && dSt < 30); show('ext_gh', (yard || !at) && at !== 'greenhouse'); show('ext_gh_s', yard && dSt < 30);
+    for (const b of bagSets) { const lo = !b.lo ? false : camP.distanceTo(b.c.center) - b.c.radius > 14 || !yard; for (const m of b.hi) m.visible = !lo; if (b.lo) b.lo.material = lo && yard ? b.mat : M.proxy; }
+    const pl = panelLo.length && (!yard || Math.hypot(camP.x - clamp(camP.x, -13, 13), camP.z - clamp(camP.z, -37, -27)) > 20); for (const m of inst.panel) m.visible = yard && (!pl || m.name === 'panels_solar'); for (const m of panelLo) m.material = pl && yard ? M.solidP : M.proxy;
+    uCard.value.set(!at && !v.hab ? 1 : 0, !at && !v.workshop ? 1 : 0, 0); cardC.value.setRGB(1, .74, .45).multiplyScalar((.035 + .30 * night) * L + .004); show('cards', !at);
+    // relief on the hull casts only when you are close enough to read it; furniture casts sun shadows only in the room you are in
+    const cast = at ? ROOMG[at] : dSt < 13 ? 'ext_main' : ''; if (cast !== curCast) { curCast = cast; for (const k of ['ext_main', 'int_hab', 'int_ws', 'int_gh']) for (const m of groups[k]?.children ?? []) if (m.userData.mat === 'solid') { m.userData.shadowCascades = k === cast ? 1 : 0; } }
+  }
+
   /* ---------------------------------------------------------------- update ------------------------------------------------ */
   let scrT = 0, frames = 0; const keyPos = new V3(0, 3.4, 0), keyTgt = new V3(), col = new THREE.Color(), camP = new V3();
   const RK = { hab: [[0, 3.42, 0], [1, .94, .84], 1], airlock: [[0, 2.95, 5.9], [.94, .97, 1], .55], workshop: [[-9, 3.1, 0], [.97, .97, 1], .85], greenhouse: [[12, 3.1, 0], [1, .70, .95], .7] };
@@ -418,7 +471,7 @@ export async function createWorld(G) {
     for (const k of ['lights', 'grow']) S[k] = damp(S[k], T[k], 5, dt); S.oven = damp(S.oven, T.oven, 1.5, dt);
     for (const k of ['doorOuter', 'doorInner']) { const v = T[k] - S[k]; S[k] = clamp(S[k] + clamp(v, -dt / .95, dt / .95)); const e = S[k] * S[k] * (3 - 2 * S[k]) * .635, n = k === 'doorOuter' ? 'door_outer' : 'door_inner'; for (const [s, q] of [[-1, 'L'], [1, 'R']]) { const g = groups[`${n}_${q}`]; if (g) g.position.x = s * (.3325 + e); } (k === 'doorOuter' ? doorC.outer : doorC.inner).off = S[k] > .55; }
     // mast: heavy, slow at first
-    if (S.mast !== T.mast) S.mast = clamp(S.mast + Math.sign(T.mast - S.mast) * dt / 5); if (groups.mast) { const e = S.mast * S.mast * (3 - 2 * S.mast), fell = 1 - e; groups.mast.rotation.set(-1.535 * fell * Math.cos(.7), 0, 1.535 * fell * Math.sin(.7)); groups.mast.position.y = gy(ORIGIN.mast[0], ORIGIN.mast[2]) + .14 + .16 * fell; groups.mast_guys.visible = S.mast > .98; }
+    if (S.mast !== T.mast) S.mast = clamp(S.mast + Math.sign(T.mast - S.mast) * dt / 5); if (groups.mast) { const e = S.mast * S.mast * (3 - 2 * S.mast), fell = 1 - e; groups.mast.rotation.set(-1.535 * fell * Math.cos(.7), 0, 1.535 * fell * Math.sin(.7)); groups.mast.position.y = gy(ORIGIN.mast[0], ORIGIN.mast[2]) + .14 + .16 * fell; }
     if (W.rotor) W.rotor.rotation.y += dt * (env.wind?.length?.() ?? 4) * 1.3;
     let mv = false; for (const p of PANELS) if (p.k !== p.kt || Math.abs(p.d - p.dt) > .002) { p.k = clamp(p.k + Math.sign(p.kt - p.k) * Math.min(dt / 1.6, Math.abs(p.kt - p.k))); p.d = damp(p.d, p.dt, 2.2, dt); mv = true; } if (mv) layPanels();
     for (const p of PL) if (Math.abs(p.g - p.t) > .003) { p.g = damp(p.g, p.t, 1.2, dt); cropDirty = true; } if (cropDirty && (frames % 3 === 0 || snap)) { layCrops(); cropDirty = false; }
@@ -433,14 +486,14 @@ export async function createWorld(G) {
     const L = S.lights < .02 ? 0 : S.lights * (S.lights < .3 && frames % 7 < 2 ? .6 : 1), sky = env.skyColor, sunE = env.sunColor;
     U.uLamp.value.set(L * 1.0, S.lights < .05 ? .16 : 0, .9, 0);
     if (sky) { const s = Math.max(0, Math.sin(clamp(el, 0, 1.57))); U.uDay.value.setRGB(sky.r * 2.2 + (sunE?.r ?? 0) * s * .30, sky.g * 2.2 + (sunE?.g ?? 0) * s * .30, sky.b * 2.3 + (sunE?.b ?? 0) * s * .30); }
-    setGlow(L, night); screen.emissiveIntensity = .55; const pk = pool.material.uniforms.k.value; pk.set(night * L, (night * .9 + .02) * L * S.grow, night * L); pool.visible = night > .02 && L > .02;
+    setGlow(L, night); screen.emissiveIntensity = .55; const pk = pool.material.uniforms.k.value; pk.set(night * L * .62, night * .5 * L * S.grow, night * L); pool.visible = night > .02 && L > .02;
     if (playerMats && inside) { const amb = room === 'greenhouse' ? env.greenhouseAmbient ?? .5 : env.indoorAmbient ?? .16; for (const [m, [, i]] of playerMats) m.envMapIntensity = i * (.15 + .85 * L) / amb; } else if (playerMats) for (const [m, [, i]] of playerMats) m.envMapIntensity = i;
     for (const m of envInt) m.envMapIntensity = 1;
     // key light
     const rk = RK[room ?? (G.player ? '' : camRoom)]; if (rk) { keyPos.set(...rk[0]); if (room === 'greenhouse') keyPos.x = clamp((pp ?? camP).x, 7.5, 17.5); if (room === 'workshop') keyPos.x = clamp((pp ?? camP).x, -10.8, -7.2); keyTgt.copy(keyPos).setY(0); col.setRGB(...rk[1]); if (key.position.distanceToSquared(keyPos) > 9) key.position.copy(keyPos); key.position.lerp(keyPos, 1 - Math.exp(-4 * dt)); key.target.position.copy(key.position).setY(0); key.color.copy(col); key.intensity = 5.2 * rk[2] * L; key.angle = 1.2; key.distance = 9; }
     else { key.position.set(0, 3.02, 8.05); key.target.position.set(0, 0, 9.9); key.color.setRGB(1, .93, .82); key.intensity = 26 * night * L; key.angle = .98; key.distance = 14; }
-    key.shadow.autoUpdate = key.intensity > .05; key.target.updateMatrixWorld();
-    const far = camP.x * camP.x + camP.z * camP.z > 70 * 70; for (const k of ['int_hab', 'int_ws', 'int_gh']) if (groups[k]) groups[k].visible = !far;
+    key.shadow.needsUpdate = frames < 3 || key.intensity > .05 && (G.shot || frames % 2 === 0); key.target.updateMatrixWorld();
+    cull(camRoom ?? (inside ? room : null), L, night);
     scrT -= dt; if (scrT <= 0 && (room || camRoom || G.shot)) { scrT = .5; if (G.survival?.st) { hist.shift(); hist.push(clamp((G.survival.st.solarNow ?? 0) / 8)); } drawScreens(); }
     if (frames > 4) snap = false;
   };

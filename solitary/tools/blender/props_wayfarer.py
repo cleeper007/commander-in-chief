@@ -1,4 +1,5 @@
 """Wayfarer, the crew lander: 14 m, four legs, four engines.  python3 tools/blender/props_wayfarer.py [--fast]"""
+import os; os.environ.setdefault('BAKESIZE', '1024')
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from props_lib import *
 FAST = '--fast' in sys.argv; reset(); k = Kit(23); RX = R('X', 90); RZ = R('Z', -90)

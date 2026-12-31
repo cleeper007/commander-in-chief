@@ -115,7 +115,7 @@ float atmPCF(vec2 uv, float z, vec2 org, float res, int taps) {
   return atmTap(org + uv * uAtm[23].xy, z);
 }
 // rel: camera-relative world position, n: geometric world normal facing the viewer
-float atmCascade(int c, vec3 rel, vec3 n, out float edge) {
+float atmCascade(int c, vec3 rel, vec3 n, bool relief, out float edge) {
   float tw = uAtm[22][c];
   float ndl = dot(n, uAtm[0].xyz);
   float sn = sqrt(max(1.0 - ndl * ndl, 0.0));
@@ -128,7 +128,7 @@ float atmCascade(int c, vec3 rel, vec3 n, out float edge) {
   edge = smoothstep(lim * 0.86, lim, edge);
   vec2 org = vec2(float(c & 1), float(c >> 1)) * uAtm[23].xy;
   int taps = int(uAtm[23].w);
-  return atmPCF(s.xy, s.z, org, uAtm[24].x, c == 0 ? taps : min(taps, 4));
+  return atmPCF(s.xy, s.z, org, uAtm[24].x, c == 0 ? taps : relief ? 1 : min(taps, 4));
 }
 float atmSunShadow(vec3 viewPos, mat4 vm) {
   if (uAtm[24].y < 0.5) return 1.0;
@@ -142,10 +142,10 @@ float atmSunShadow(vec3 viewPos, mat4 vm) {
   float sh = 1.0, wt = 1.0;
   for (int c = 0; c < 4; c++) {
     if (c >= cnt || wt <= 0.003) break;
-    float e, s = atmCascade(c, rel, n, e);
+    float e, s = atmCascade(c, rel, n, false, e);
     if (e < 1.0) { sh -= wt * (1.0 - e) * (1.0 - s); wt *= e; }
   }
-  if (uAtm[24].y > 1.5 && sh > 0.0) { float e, s = atmCascade(cnt - 1, rel, n, e); sh = min(sh, mix(s, 1.0, e)); }
+  if (uAtm[24].y > 1.5 && sh > 0.0) { float e, s = atmCascade(cnt - 1, rel, n, uAtm[23].w < 9.0 || dot(rel, rel) < 900.0, e); sh = min(sh, mix(s, 1.0, e)); }
   return clamp(mix(1.0, sh, back), 0.0, 1.0);
 }
 #endif
@@ -171,6 +171,17 @@ if (!C.__solitary) {
   // dusty, porous surfaces: no grazing sheen (GGX F90 on rough dielectrics reads as wet), but a soft opposition glow with the sun behind you
   C.lights_fragment_begin = '#ifdef STANDARD\n\tmaterial.specularF90 *= mix( 1.0, 0.12, smoothstep( 0.55, 0.92, material.roughness ) );\n#endif\n' + C.lights_fragment_begin;
   C.shadowmask_pars_fragment = C.shadowmask_pars_fragment.replace(/getShadow\( directionalShadowMap\[ i \][^;]*vDirectionalShadowCoord\[ i \] \)/, 'atmSunShadow( - vViewPosition, viewMatrix )');
+  // lamps that are off or out of range cost a distance test, not a BRDF
+  C.lights_fragment_begin = C.lights_fragment_begin.replace(/RE_Direct\( directLight, geometryPosition[^;]*;/g, 'if ( directLight.visible ) { $& }');
+  { // the shadowed lamp: bilinear 2x2 compare from four taps instead of three's 25
+    const a = C.shadowmap_pars_fragment.indexOf('#if defined( SHADOWMAP_TYPE_PCF )'), b = C.shadowmap_pars_fragment.indexOf('#else', C.shadowmap_pars_fragment.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )', a)), e = C.shadowmap_pars_fragment.indexOf('#endif', b);
+    if (a < 0 || b < 0 || e < 0) console.error('[sky] lamp shadow patch failed');
+    else C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.slice(0, a) + `
+      vec2 px = 1.6 / shadowMapSize, uv = shadowCoord.xy / px - 0.5, f = fract( uv ), o = ( floor( uv ) + 0.5 ) * px;
+      f = f * f * ( 3.0 - 2.0 * f );
+      shadow = mix( mix( texture2DCompare( shadowMap, o, shadowCoord.z ), texture2DCompare( shadowMap, o + vec2( px.x, 0.0 ), shadowCoord.z ), f.x ), mix( texture2DCompare( shadowMap, o + vec2( 0.0, px.y ), shadowCoord.z ), texture2DCompare( shadowMap, o + px, shadowCoord.z ), f.x ), f.y );
+    ` + C.shadowmap_pars_fragment.slice(e + 6);
+  }
   // station interior: sky ambient does not reach inside the hull
   C.lights_fragment_maps += /* glsl */`
 #if defined( RE_IndirectDiffuse ) && defined( USE_FOG )
@@ -232,10 +243,10 @@ const KEYS = [
   [-1.2, .02, [1, .80, .68], [.105, .072, .051], [.036, .0275, .0235], [.085, .066, .052], [.07, .35, .70]],
   [1.5, .55, [1, .82, .69], [.180, .120, .080], [.064, .046, .034], [.140, .105, .076], [.13, .74, 1.36]],
   [5, 1.5, [1, .85, .71], [.300, .214, .138], [.108, .074, .047], [.215, .158, .104], [.38, .78, 1.08]],
-  [12, 2.6, [1, .885, .75], [.460, .336, .210], [.170, .116, .068], [.29, .204, .126], [.80, .70, .55]],
-  [28, 3.6, [1, .915, .80], [.650, .485, .305], [.250, .172, .098], [.32, .222, .131], [1.0, .78, .52]],
-  [60, 4.2, [1, .93, .83], [.740, .560, .358], [.300, .207, .118], [.32, .224, .134], [1.1, .87, .60]],
-  [90, 4.25, [1, .93, .83], [.750, .568, .364], [.310, .214, .122], [.32, .224, .134], [1.1, .87, .60]],
+  [12, 3.0, [1, .885, .75], [.460, .336, .210], [.170, .116, .068], [.36, .254, .158], [1.0, .86, .67]],
+  [28, 4.5, [1, .915, .80], [.650, .485, .305], [.250, .172, .098], [.46, .325, .200], [1.5, 1.20, .84]],
+  [60, 5.3, [1, .93, .83], [.740, .560, .358], [.300, .207, .118], [.47, .335, .207], [1.7, 1.38, .98]],
+  [90, 5.35, [1, .93, .83], [.750, .568, .364], [.310, .214, .122], [.47, .335, .207], [1.7, 1.38, .98]],
 ];
 const st = { sunE: 0, sun: [0, 0, 0], hor: [0, 0, 0], zen: [0, 0, 0], wide: [0, 0, 0], near: [0, 0, 0] };
 function keyed(e) {
@@ -257,7 +268,7 @@ export function sunDirection(hour, out = new V3()) {
 /* ---------------------------------------------------------------- cascaded shadow maps -------------- */
 const TIERS = {
   ultra: { radii: [8, 38, 210, 3400], tile: 2048, taps: 9 },
-  high: { radii: [9, 44, 230, 3400], tile: 2048, taps: 9 },
+  high: { radii: [9, 44, 230, 3400], tile: 1536, taps: 9 },
   medium: { radii: [12, 85, 3400], tile: 1536, taps: 4 },
   low: { radii: [16, 150], tile: 1024, taps: 4 },
 };
@@ -277,7 +288,7 @@ function createSunShadow(G, light) {
     shadow.map.scissorTest = true; shadow.map.scissor.set(0, 0, 0, 0); // three's own full clear hits nothing; we clear per tile
     farI = tier.radii.findIndex(r => r > 1000);
     casc = tier.radii.map((r, i) => {
-      const c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false;
+      const c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); c.userData.cascade = i; c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false;
       return { i, r0: r, r, cam: c, R: new V3(), U: new V3(), S: new V3(), cx: 0, cy: 0, top: 0, range: 1, last: -1, key: '' };
     });
     setA(23, 1 / cols, 1 / rows, n, tier.taps); ATM[24 * 4] = tier.tile;
@@ -292,6 +303,9 @@ function createSunShadow(G, light) {
     G.renderer.clear(true, true, false);
     pm.multiplyMatrices(cur.cam.projectionMatrix, cur.cam.matrixWorldInverse); frustum.setFromProjectionMatrix(pm);
   };
+  // a caster and its shadow share one footprint in light space, so whatever lies wholly inside the finer cascade never needs to be
+  // drawn into the coarser one: the shader stops at the finer lookup there
+  const covered = s => cur.hole > 0 && Math.max(Math.abs(s.center.dot(cur.R) - cur.hx), Math.abs(s.center.dot(cur.U) - cur.hy)) + s.radius < cur.hole;
   const cull = {
     intersectsObject(o) {
       const u = o.userData, mt = o.material;
@@ -299,14 +313,20 @@ function createSunShadow(G, light) {
       if (mt.shadowSide === null) mt.shadowSide = THREE.DoubleSide; else if (Array.isArray(mt)) for (const q of mt) q.shadowSide ??= THREE.DoubleSide;
       if (o.name === 'terrain' && !(terrainMask & (cur.i === farI ? 8 : 1))) return false;
       if (u.shadowCascades !== undefined && !(u.shadowCascades & (1 << cur.i))) return false;
-      if (o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh) { // three's own test, but skip whole batches of tiny things in coarse cascades
+      if (o.isSkinnedMesh) { // posed bounds: generous sphere round the bind pose
+        const g = o.geometry; if (g.boundingSphere === null) g.computeBoundingSphere();
+        sph.copy(g.boundingSphere).applyMatrix4(o.matrixWorld); sph.radius *= 1.25;
+        return !covered(sph) && (!o.frustumCulled || frustum.intersectsSphere(sph));
+      }
+      if (o.isInstancedMesh || o.isBatchedMesh) { // three's own test, but skip whole batches of tiny things in coarse cascades
         const g = o.geometry; if (g.boundingSphere === null) g.computeBoundingSphere();
         if (cur.i >= 2 && !o.isBatchedMesh && !u.shadowFar && g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() * (u.maxInstanceScale ?? 2) < cur.r / tier.tile * 5) return false;
+        if (o.isInstancedMesh && o.boundingSphere && covered(sph.copy(o.boundingSphere).applyMatrix4(o.matrixWorld))) return false;
         return frustum.intersectsObject(o);
       }
       const g = o.geometry; if (g.boundingSphere === null) g.computeBoundingSphere();
       sph.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
-      return sph.radius > cur.r / tier.tile * 2.5 && frustum.intersectsSphere(sph);
+      return sph.radius > cur.r / tier.tile * 2.5 && !covered(sph) && frustum.intersectsSphere(sph);
     },
   };
   shadow.getFrustum = () => cull;
@@ -317,7 +337,7 @@ function createSunShadow(G, light) {
     shadow.autoUpdate = active || !shadow.primed; shadow.primed = true; // one empty pass allocates the depth texture even at night
     // relief shadows: below 30 deg the terrain is drawn into every cascade, up to 58 deg only into the rarely refreshed far one
     // (the shader then combines it with the near cascades), above that no slope here is steep enough to cast anything
-    const el = G.sun.elevation / DEG, lowSun = el < (terrainMask & 1 ? 31 : 29) || farI < 0, reach = lowSun || el < 58;
+    const el = G.sun.elevation / DEG, lowSun = el < (terrainMask & 1 ? 31 : 29) + (farI < 0 ? 6 : 0), reach = lowSun || (el < 58 && farI >= 0);
     terrainMask = (lowSun ? 1 : 0) | (reach ? 8 : 0);
     ATM[24 * 4 + 1] = !active ? 0 : reach && !lowSun ? 2 : 1;
     due.length = 0;
@@ -330,10 +350,14 @@ function createSunShadow(G, light) {
     for (const c of casc) {
       const far = c.r0 > 1000;
       const moved = frame - c.last;
-      const wait = c.last < 0 ? 0 : far ? (terrainMask & 8 ? 40 : 1e9) : c.i === 2 ? 3 : c.i === 1 && G.quality !== 'ultra' ? 2 : 1;
+      // staggered so no two coarse cascades share a frame: 1 on even frames, 2 on every fourth (odd), far every fortieth
+      const period = c.i === 0 || (c.i === 1 && G.quality === 'ultra') ? 1 : far ? 40 : c.i === 1 ? (farI < 0 ? 3 : 2) : 4, slot = far ? 3 : c.i === 2 ? 1 : 0;
+      const due_ = c.last < 0 || (far && !(terrainMask & 8) ? c.last < 0 : frame % period === slot % period);
       c.r = far ? c.r0 : c.r0 * kz;
       const texel = 2 * c.r / tier.tile;
-      if (moved >= wait || (G.shot && moved > 0)) {
+      const inner = c.i ? casc[c.i - 1] : null, slack = far ? 8 : c.i === 1 ? .8 : 5, hx = inner && (far ? cam.dot(c.R) : inner.cx), hy = inner && (far ? cam.dot(c.U) : inner.cy);
+      const drift = inner && c.last >= 0 ? Math.max(Math.abs(hx - c.hx), Math.abs(hy - c.hy)) : 0; // finer cascade moved off the hole we left for it
+      if (due_ || drift > slack || (api.everyFrame && moved > 0)) {
         c.last = frame; c.R.copy(R); c.U.copy(U); c.S.copy(S);
         focus.copy(cam); if (!far) focus.addScaledVector(fwd, c.r * 0.62); else focus.set(cam.x, gy, cam.z);
         c.cx = Math.round(focus.dot(R) / texel) * texel; c.cy = Math.round(focus.dot(U) / texel) * texel;
@@ -342,6 +366,7 @@ function createSunShadow(G, light) {
         const k = c.cam; k.left = k.bottom = -c.r; k.right = k.top = c.r; k.near = 0; k.far = c.range; k.updateProjectionMatrix();
         k.matrixWorld.makeBasis(c.R, c.U, c.S).setPosition(c.R.x * c.cx + c.U.x * c.cy + c.S.x * c.top, c.R.y * c.cx + c.U.y * c.cy + c.S.y * c.top, c.R.z * c.cx + c.U.z * c.cy + c.S.z * c.top);
         k.matrixWorldInverse.copy(k.matrixWorld).invert();
+        c.hole = inner ? (far ? .22 : .84) * inner.r - slack : 0; c.hx = inner ? (far ? cam.dot(R) : inner.cx) : 0; c.hy = inner ? (far ? cam.dot(U) : inner.cy) : 0;
         due.push(c);
       }
       // camera-relative rows every frame (doubles on the CPU, no float swim far from the origin)
@@ -352,7 +377,8 @@ function createSunShadow(G, light) {
       ATM[22 * 4 + c.i] = texel;
     }
   }
-  return { configure, update, get cascades() { return casc; } };
+  const api = { configure, update, everyFrame: !!G.shot, get cascades() { return casc; } };
+  return api;
 }
 
 /* ---------------------------------------------------------------- stars ----------------------------- */
@@ -589,7 +615,7 @@ export async function createSky(G) {
     const L = lerp(900, 5200, smooth(0, 14, el)) * tSun * smooth(-1.2, .2, el);
     setA(25, L * lerp(.92, 1, 1 - low), L * lerp(.97, .97, low), L * lerp(1.02, .90, 1 - low), Math.cos(.19 * DEG));
     const night = 1 - smooth(-13, -5, el), clear = Math.pow(1 - s, 3);
-    env.night = night; envMat.uniforms.uGain.value = lerp(1, 3.2, night); // moonless, but playable
+    env.night = night; envMat.uniforms.uGain.value = lerp(lerp(.80, .95, s), 3.2, night); // moonless, but playable
     // averages for unlit effects
     env.horizonColor.setRGB(H[0] + W[0] * .15, H[1] + W[1] * .15, H[2] + W[2] * .15);
     env.skyColor.setRGB(...[0, 1, 2].map(c => Z[c] * .55 + H[c] * .45 + W[c] * .16));

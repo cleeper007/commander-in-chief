@@ -80,9 +80,9 @@ def ext_ao(sc, M, spp):
     bpy.ops.wm.read_factory_settings(use_empty=True); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.samples = spp; w = bpy.data.worlds.new('w'); S.world = w; w.light_settings.distance = 1.6; objs = []; gi = {}
     st = {'ext_main', 'ext_gh', 'ext_kit', 'door_outer_L', 'door_outer_R', 'mast_base'}
     for (g, m), d in M.items():
-        if INT_G(g) or m in ('glass', 'decal', 'glow', 'leaf', 'paint', 'solar') or g.startswith('plant') or g in ('cables', 'mast_guys') or g.startswith('breach') or m == 'screen': continue
+        if INT_G(g) or m in ('glass', 'decal', 'glow', 'leaf', 'paint', 'solar', 'drift', 'crater', 'proxy', 'card') or g.startswith('plant') or g in ('cables', 'mast_guys') or g.startswith('breach') or m == 'screen': continue
         piv = np.array(sc.pivot.get(g, (0, 0, 0)), float)
-        if g not in st or g == 'mast_base': gi.setdefault(g, len(gi)); piv = np.array([(gi[g]+1)*200., 0, 0])
+        if g.removesuffix('_s') not in st or g == 'mast_base': gi.setdefault(g, len(gi)); piv = np.array([(gi[g]+1)*200., 0, 0])
         ob = mesh_obj(f'{g}|{m}', d, piv); ob.data.materials.append(material(f'{g}{m}', 'diff')); objs.append(((g, m), ob))
     bpy.ops.mesh.primitive_plane_add(size=8000, location=(0, -.002, 0), rotation=(math.pi/2, 0, 0)); bpy.context.object.data.materials.append(material('gr', 'diff')) if False else None
     for ob in S.objects: ob.select_set(False)

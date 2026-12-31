@@ -103,7 +103,7 @@ k.decal('seeds', (0, .036, .1245), (0, 0, 1), .10)
 def tripod_leg(L=1.05):  # along -Y from the hinge, folded straight down; two telescoping tubes + spreader foot
     k.box((.034, .06, .028), (0, -.015, 0), 'graph', .005); k.cyl((-.024, 0, 0), (.024, 0, 0), .009, 'steel', 8); k.tube([(0, -.03, 0), (0, -L * .56, 0)], .0145, 'carbon', 10); k.lathe([(.0145, 0), (.020, .004), (.020, .045), (.0145, .05)], 'graph', 10, T(0, -L * .56 - .012, 0)); k.box((.012, .034, .018), (.020, -L * .56 + .014, 0), 'lime', .003); k.tube([(0, -L * .55, 0), (0, -L * .96, 0)], .0105, 'alu', 8)
     k.lathe([(.011, .03), (.016, .02), (.016, .0), (.006, -.05), (0, -.055)], 'steel', 10, T(0, -L * .97, 0)); k.lathe([(.016, .006), (.038, .003), (.038, -.003), (.016, -.004)], 'graph', 12, T(0, -L * .965, 0))
-def dish_shape(r=.36, seg=30):  # segmented petal dish facing +Z, vertex at origin
+def dish_shape(r=.36, seg=48):  # segmented petal dish facing +Z, vertex at origin
     f = .30 * r * 2; z = lambda q: q * q / (4 * f)
     P = [(0, .004)] + [(q * r, z(q * r)) for q in (.12, .3, .5, .7, .86, 1)]; k.lathe([(a, b) for a, b in reversed(P)], 'white', seg, RX, 60); k.lathe([(a, b - .006) for a, b in P], 'graph', seg, RX, 60); k.lathe([(r - .001, z(r) - .008), (r + .005, z(r) - .004), (r + .005, z(r) + .003), (r - .001, z(r) + .003)], 'teal', seg, RX, 40, edge=(1,))
     for i in range(10): a = tau * i / 10; k.tube([(cos(a) * q * r, sin(a) * q * r, z(q * r) + .0012) for q in (.16, .4, .65, .99)], .0016, 'graph', 4); k.tube([(cos(a) * q * r, sin(a) * q * r, z(q * r) - .012) for q in (.10, .4, .7, .96)], .005, 'alu', 5)
@@ -134,7 +134,7 @@ with k.at(T(0, -.12, -.115)):
     with k.at(T(0, -.20, 0)): relay_body()
     with k.at(T(0, .23, -.06) @ R('X', 180)):  # dish carried flat against the box, face out
         pass
-    with k.at(T(0, .10, -.115) @ R('Y', 180)): dish_shape(.30, 26)
+    with k.at(T(0, .10, -.115) @ R('Y', 180)): dish_shape(.30, 36)
     for i, x in enumerate((-.185, .185, 0)):
         with k.at(T(x, .42 if x else .40, .02 if x else .05)): tripod_leg(.80)
     [k.strap([(-.20, y, .06), (-.21, y, -.02), (-.14, y, -.10), (.14, y, -.10), (.21, y, -.02), (.20, y, .06)], .03, .003, 'web_t', side=(0, 1, 0), fil=.04) for y in (-.12, .06)]
@@ -201,12 +201,15 @@ for y in (-.42, .42): k.cyl((0, y - .06, .02), (0, y + .06, .02), .022, 'steel',
 # parachute: a collapsed gored canopy spread on the ground behind, plus shroud lines
 k.node('parachute', 'cargo_pod', (0, 0, 0))
 CX, CZ = .7, -4.3
-def canopy(u, v):
-    a = u * tau; r = 3.2 * v ** .85 * (1 + .16 * sin(a * 2 + .7) + .10 * sin(a * 5 + 1)); x, z = cos(a) * r * 1.15, sin(a) * r * .80; n1 = 1 - abs(nz(x * .55 + 3, z * .8)) * 2.2; n2 = 1 - abs(nz(x * 1.7, z * 1.9 + 9, 1)) * 2; n3 = nz(x * 5, z * 4.4, 2); env = min(1, (1 - v) * 3.5) ** .7
-    gore = abs(sin(a * 12)); h = env * (.34 * max(0, n1) ** 2 + .16 * max(0, n2) ** 1.5 + .045 * n3 + .05 * gore) + .012 + .02 * (1 - env) * max(0, nz(x * 3, z * 3, 5) + .3); return (CX + x + .10 * nz(x * 2, z * 2, 7), h, CZ - z + .10 * nz(x * 2, z * 2, 17))
-def gores(u0, u1, mat, n): k.grid(lambda u, v: canvas_uv(u0 + (u1 - u0) * u, v), n, 26, mat + '_2s', ang=75)
-def canvas_uv(u, v): return canopy(u, .04 + .96 * v)
-for i in range(12): gores(i / 12, (i + 1) / 12, 'canvas' if i % 3 else 'canvas_t', 7)
+def canopy(u, v):  # cloth, not rock: rounded crests, tight valleys, folds combed by the wind and gathered at the crown
+    a = u * tau; r = 3.3 * v ** .85 * (1 + .16 * sin(a * 2 + .7) + .10 * sin(a * 5 + 1) + .03 * abs(sin(a * 12))); x, z = cos(a) * r * 1.15, sin(a) * r * .80; env = min(1, (1 - v) * 4.5) ** .6
+    warp = nz(x * .45 + 3, z * .45); ph = x * 1.0 + z * 3.6 + 5.5 * warp; amp = max(0, .55 + 1.3 * nz(x * .5, z * .6 + 9, 1)); fold = abs(sin(ph)) ** .75 * amp
+    ph2 = x * 3.6 - z * 6.4 + 5 * nz(x * .8, z * .8, 4); fine = abs(sin(ph2)) ** .8 * max(0, .4 + 1.4 * nz(x * .9 + 7, z * .9, 6)); air = max(0, .25 + nz(x * .38 + 20, z * .5, 2)) ** 1.4  # air pockets
+    gather = abs(sin(a * 12)) * max(0, 1 - v * 2.4) * .10; h = env * (.27 * fold + .085 * fine + .62 * air + gather + .03 * nz(x * 4, z * 4, 2)) + .014 + .035 * (1 - env) * max(0, nz(x * 2.2, z * 2.2, 5) + .35)
+    return (CX + x + .10 * nz(x * 2, z * 2, 7), h, CZ - z + .10 * nz(x * 2, z * 2, 17))
+def gores(u0, u1, mat, n): k.grid(lambda u, v: canvas_uv(u0 + (u1 - u0) * u, v), n, 40, mat + '_2s', ang=80)
+def canvas_uv(u, v): return canopy(u, .045 + .955 * v)
+for i in range(12): gores(i / 12, (i + 1) / 12, 'chute' if i % 2 else 'chute_t', 9)
 for i in range(10):
     a = i / 10 * tau; e = canopy(a / tau, 1); s0 = (sin(pi + (i - 4.5) * .10) * .60, 2.55, cos(pi + (i - 4.5) * .10) * .60); mid = ((s0[0] + e[0]) / 2 + .3 * nz(i, 2), .03, -1.45 - .12 * i % .5); k.tube([s0, (s0[0] * 1.6, 1.6, -1.02), (s0[0] * 1.8, .5, -1.18), mid, (e[0], .02, e[2] + .4), e], .0055, 'cable', 4, fil=.25)
 

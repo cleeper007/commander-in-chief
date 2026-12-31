@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'; import { spawn } from 'node:child_p
 const { chromium } = createRequire('/opt/node-tools/node_modules/')('playwright-core');
 const [root, out, q = 'q=low'] = process.argv.slice(2), port = 8200 + process.pid % 700;
 const srv = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, root, port], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 400));
+const { browserSlot } = await import('./slots.mjs'); await browserSlot();
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
 const t0 = Date.now(), el = () => ((Date.now() - t0) / 1000).toFixed(1);
 try {

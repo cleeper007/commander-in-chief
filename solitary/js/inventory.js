@@ -22,6 +22,7 @@ export const ITEMS = {
   mast:    { name: 'Relay mast', mass: 6, kind: 'story', note: 'Three legs, one joint, no wobble worth mentioning.' },
   relay:   { name: 'Relay', mass: 16, kind: 'story', note: 'Mast, dish, radio. Sixteen kilos of saying hello.' },
   gasket:  { name: 'Cell gasket', mass: 0.3, kind: 'story', note: 'Keeps 800 degree carbon dioxide where it belongs.' },
+  core:    { name: 'Rock core', mass: 0.4, kind: 'story', note: 'Eight centimetres of lake. Addressed to Dr Haddad.' },
   beacon:  { name: 'Pad beacon', mass: 3, kind: 'story', note: 'Lamp, cell, spike. Visible from orbit if orbit is being polite.' },
   // tools (no mass bookkeeping: they live on the belt)
   scoop:   { name: 'Sample scoop', mass: 0, kind: 'tool', note: 'A shovel with a grant.' },
@@ -40,6 +41,7 @@ export const RECIPES = [
   { id: 'frame',   makes: { frame: 1 },   needs: { alloy: 3, cable: 1 }, time: 4, once: true, why: 'Carry thirty more kilos.' },
   { id: 'drill',   makes: { drill: 1 },   needs: { alloy: 2, cell: 1 }, time: 4, once: true, why: 'Two bags of clay for each dig.' },
   { id: 'cellpack', effect: 'battery', label: 'Battery extension', needs: { cell: 3, cable: 1 }, time: 4, once: true, why: 'Twelve more kilowatt hours in the station bank.' },
+  { id: 'bunks',   effect: 'bunks', label: 'Five bunks', needs: { polymer: 3, alloy: 2 }, time: 5, once: true, story: true, why: 'Five people are coming a very long way to not sleep on the floor.' },
   { id: 'mast',    makes: { mast: 1 },    needs: { alloy: 3 }, time: 4, once: true, story: true, why: 'Something for the dish to stand on.' },
   { id: 'relay',   makes: { relay: 1 },   needs: { mast: 1, dish: 1, board: 1, amp: 1, cell: 1, cable: 1 }, time: 6, once: true, story: true, why: 'The whole point.' },
   { id: 'beacon',  makes: { beacon: 2 },  needs: { lamp: 2, cell: 1, alloy: 1 }, time: 3, story: true, max: 6, why: 'Six of them mark the pad.' },
@@ -111,6 +113,7 @@ export async function createInventory(G) {
       if (r.makes) this.addAll(r.makes, { force: true, quiet: true });
       this.made[r.id] = (this.made[r.id] || 0) + 1;
       if (r.effect === 'battery' && G.survival) G.survival.st.batteryCap += 12;
+      if (r.effect === 'bunks' && G.survival) G.survival.st.bunks = true;
       if (G.survival?.indoors) this.stow();
       G.events.emit('crafted', r);
       return true;
@@ -125,7 +128,7 @@ export async function createInventory(G) {
     },
     save() { return JSON.parse(JSON.stringify({ pack: this.pack, store: this.store, bed: this.bed, tools: this.tools, made: this.made })); },
     load(d) { for (const k of ['pack', 'store', 'bed', 'tools', 'made']) this[k] = { ...(d?.[k] ?? {}) }; },
-    reset() { this.load({ pack: { patch: 1 }, store: { ration: 6, alloy: 1, polymer: 1 }, bed: {}, tools: { scoop: 1, brush: 1, welder: 1 } }); },
+    reset() { this.load({ pack: { patch: 1 }, store: { ration: 6, alloy: 1, polymer: 2 }, bed: {}, tools: { scoop: 1, brush: 1, welder: 1 } }); },
     update() {},
   };
   inv.reset();

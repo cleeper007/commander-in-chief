@@ -1,6 +1,7 @@
 // The astronaut: model, animation state machine, procedural layers, suit effects. API documented in docs/NOTES-player.md
 import * as THREE from 'three';
 import { Rig, Clip, Inertializer, mixPose, copyPose, qmulTo, qrotTo, san } from './animator.js';
+import { upgradeSuit } from './suit.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2, clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -26,6 +27,9 @@ export async function createPlayer(G) {
   const rig = new Rig(findRoot(model)), clips = {};
   for (const a of anims.animations) clips[a.name] = new Clip(rig, a);
   model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  let suit = null; if (!isFallback) try { suit = upgradeSuit(model, { quality: G.quality, aniso: G.quality === 'low' ? 2 : 8 }); } catch (e) { console.warn('[player] suit materials:', e.message); }
+  // suit.js makes LOD1 the only shadow caster; here we just swap the visible level with distance (hysteresis so it never flickers)
+  let farLod = false; const setLod = far => { if (suit && far !== farLod) { farLod = far; suit.lod(far); } };
 
   // ---------- masks
   const isUnder = (k, r) => { for (; k >= 0; k = rig.parent[k]) if (k === r) return true; return false; };
@@ -198,19 +202,23 @@ export async function createPlayer(G) {
   const qa = new Float32Array(4), qb = new Float32Array(4), va = new Float32Array(3);
   const qT = new THREE.Quaternion(), qT2 = new THREE.Quaternion(), v1 = new V3(), v2 = new V3(), v3 = new V3(), v4 = new V3(), v5 = new V3(), UP = new V3(0, 1, 0);
 
+  // per-frame scratch pools: the IK code asks for temporaries freely without feeding the garbage collector
+  const vPool = [], qPool = [], qc = new Float32Array(4); let vi = 0, qi_ = 0;
+  const V = (x = 0, y = 0, z = 0) => (vPool[vi] ??= new V3(), vPool[vi++].set(x, y, z)), Q = () => (qPool[qi_] ??= new THREE.Quaternion(), qPool[qi_++].identity());
+
   /** two-bone IK in model space. a,b,c bone indices, target (V3), pole hint (V3), keeps c's model rotation unless given */
   function ik2(a, b, c, target, hint, hintK) {
     const H = v1.fromArray(rig.P, a * 3), K = v2.fromArray(rig.P, b * 3), A = v3.fromArray(rig.P, c * 3); const la = H.distanceTo(K), lb = K.distanceTo(A);
     const dir = v4.copy(target).sub(H); let d = dir.length(); const dm = clamp(d, Math.abs(la - lb) + .02, (la + lb) * .9985); dir.divideScalar(d || 1); d = dm;
     const pole = v5.copy(K).sub(H).addScaledVector(hint, hintK); pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-8) pole.copy(hint); pole.normalize();
     const x = (la * la - lb * lb + d * d) / (2 * d), h = Math.sqrt(Math.max(0, la * la - x * x));
-    const nk = new V3().copy(H).addScaledVector(dir, x).addScaledVector(pole, h), na = new V3().copy(H).addScaledVector(dir, d);
-    const cw = rig.W.slice(c * 4, c * 4 + 4);
-    qT.setFromUnitVectors(K.clone().sub(H).normalize(), nk.clone().sub(H).normalize()).toArray(qa); rig.rotModel(pose, a, qa);
+    const nk = V().copy(H).addScaledVector(dir, x).addScaledVector(pole, h), na = V().copy(H).addScaledVector(dir, d);
+    for (let e = 0; e < 4; e++) qc[e] = rig.W[c * 4 + e];
+    qT.setFromUnitVectors(V().copy(K).sub(H).normalize(), V().copy(nk).sub(H).normalize()).toArray(qa); rig.rotModel(pose, a, qa);
     // shin: its model rotation becomes q2 * q1 * W
-    const kA = A.clone().sub(K).applyQuaternion(qT).normalize(); qT2.setFromUnitVectors(kA, na.clone().sub(nk).normalize());
-    const wb = qT2.clone().multiply(qT).multiply(new THREE.Quaternion().fromArray(rig.W, b * 4));
-    rig.fkOne(pose, a); wb.toArray(qb); rig.setModel(pose, b, qb); rig.fkOne(pose, b); rig.setModel(pose, c, cw); rig.fkOne(pose, c);
+    const kA = V().copy(A).sub(K).applyQuaternion(qT).normalize(); qT2.setFromUnitVectors(kA, V().copy(na).sub(nk).normalize());
+    const wb = Q().copy(qT2).multiply(qT).multiply(Q().fromArray(rig.W, b * 4));
+    rig.fkOne(pose, a); wb.toArray(qb); rig.setModel(pose, b, qb); rig.fkOne(pose, b); rig.setModel(pose, c, qc); rig.fkOne(pose, c);
     return na;
   }
   rig.fkOne = (p, k) => { const a = rig.parent[k]; qmulTo(rig.W, k * 4, rig.W, a * 4, p.q, k * 4); const t = rig.t0, i = k * 3; if (k === rig.hips) qrotTo(rig.P, i, rig.W, a * 4, p.h[0], p.h[1], p.h[2]); else qrotTo(rig.P, i, rig.W, a * 4, t[i], t[i + 1], t[i + 2]); for (let e = 0; e < 3; e++) rig.P[i + e] += rig.P[a * 3 + e]; };
@@ -243,11 +251,11 @@ export async function createPlayer(G) {
     const h = pose.h, dy = pelvis * ikW; // hips translation lives in root space (z up)
     h[2] += dy; rig.fk(pose, rig.hips);
     for (const f of feet) {
-      const i = f.foot * 3, lx = f.ox * c - f.oz * s, lz = f.ox * s + f.oz * c; const tgt = new V3(rig.P[i] + lx * ikW, rig.P[i + 1] - dy + (f.d + f.lift) * ikW, rig.P[i + 2] + lz * ikW);
+      const i = f.foot * 3, lx = f.ox * c - f.oz * s, lz = f.ox * s + f.oz * c; const tgt = V(rig.P[i] + lx * ikW, rig.P[i + 1] - dy + (f.d + f.lift) * ikW, rig.P[i + 2] + lz * ikW);
       // align sole to the ground under it
-      const nl = new V3(f.n.x * c - f.n.z * s, f.n.y, f.n.x * s + f.n.z * c), al = ikW * lerp(.35, 1, f.c), qAl = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(UP, nl), al);
-      const up = new V3(0, clamp(rig.P[i + 1] - dy, 0, .3), 0); tgt.add(up.clone().applyQuaternion(qAl)).sub(up);
-      const fw = qAl.clone().multiply(new THREE.Quaternion().fromArray(rig.W, f.foot * 4));
+      const nl = V(f.n.x * c - f.n.z * s, f.n.y, f.n.x * s + f.n.z * c), al = ikW * lerp(.35, 1, f.c), qAl = Q().slerp(Q().setFromUnitVectors(UP, nl), al);
+      const up = V(0, clamp(rig.P[i + 1] - dy, 0, .3), 0); tgt.add(V().copy(up).applyQuaternion(qAl)).sub(up);
+      const fw = Q().copy(qAl).multiply(Q().fromArray(rig.W, f.foot * 4));
       ik2(f.thigh, f.shin, f.foot, tgt, FWDV, .05); fw.toArray(qa); rig.setModel(pose, f.foot, qa); rig.fkOne(pose, f.foot); rig.fkOne(pose, f.toe);
     }
   }
@@ -259,16 +267,16 @@ export async function createPlayer(G) {
   function yokeIK() {
     if (!yoke || !P.seated || P.action !== 'drive' || actW < .98) return; const o = yoke.o; o.updateWorldMatrix(true, false); object.updateWorldMatrix(true, false);
     if (!yoke.grips) { if (actT < .8) return; const q = o.quaternion.clone(); o.quaternion.identity(); o.updateMatrixWorld(true); mI.copy(o.matrixWorld).invert().multiply(object.matrixWorld); yoke.grips = ['L', 'R'].map(S => { const h = B['hand.' + S]; return { S, p: new V3().fromArray(rig.P, h * 3).applyMatrix4(mI) }; }); yoke.base = object.matrixWorld.clone().invert().multiply(o.matrixWorld); o.quaternion.copy(q); o.updateMatrixWorld(true); }
-    mY.copy(object.matrixWorld).invert().multiply(o.matrixWorld); const qd = new THREE.Quaternion().setFromRotationMatrix(mY).multiply(new THREE.Quaternion().setFromRotationMatrix(yoke.base).invert());
-    for (const g of yoke.grips) { const S = g.S, h = B['hand.' + S], qh = qd.clone().multiply(new THREE.Quaternion().fromArray(rig.W, h * 4)); ik2(B['upper_arm.' + S], B['forearm.' + S], h, g.p.clone().applyMatrix4(mY), new V3(S === 'R' ? -.6 : .6, -.8, -.2), .1); qh.toArray(qa); rig.setModel(pose, h, qa); }
+    mY.copy(object.matrixWorld).invert().multiply(o.matrixWorld); const qd = Q().setFromRotationMatrix(mY).multiply(Q().setFromRotationMatrix(yoke.base).invert());
+    for (const g of yoke.grips) { const S = g.S, h = B['hand.' + S], qh = Q().copy(qd).multiply(Q().fromArray(rig.W, h * 4)); ik2(B['upper_arm.' + S], B['forearm.' + S], h, V().copy(g.p).applyMatrix4(mY), V(S === 'R' ? -.6 : .6, -.8, -.2), .1); qh.toArray(qa); rig.setModel(pose, h, qa); }
     rig.fk(pose, 1);
   }
   function handIK(dt) {
     yokeIK();
     const o = actOpt, want = reach && !reach.off ? (actClip?.x.reach ? curve(actClip.x.reach, actT) : 1) : 0; reachW = damp(reachW, want, 10, dt); if (reachW < .01 || !reach) { if (reach?.off) reach = null; return; }
-    const S = reach.hand, a = B['upper_arm.' + S], b = B['forearm.' + S], h = B['hand.' + S]; const t = object.worldToLocal(v3.copy(reach.p)).clone(); if (t.z < .1) return;
-    const sh = new V3().fromArray(rig.P, a * 3), cur = new V3().fromArray(rig.P, h * 3), dir = t.clone().sub(sh), L = dir.length(), palm = .12; t.copy(sh).addScaledVector(dir, Math.min(L - palm, .53) / L);
-    ik2(a, b, h, cur.lerp(t, reachW), new V3(S === 'R' ? -.6 : .6, -.8, -.2), .15); rig.fk(pose, b);
+    const S = reach.hand, a = B['upper_arm.' + S], b = B['forearm.' + S], h = B['hand.' + S]; const t = object.worldToLocal(V().copy(reach.p)); if (t.z < .1) return;
+    const sh = V().fromArray(rig.P, a * 3), cur = V().fromArray(rig.P, h * 3), dir = V().copy(t).sub(sh), L = dir.length(), palm = .12; t.copy(sh).addScaledVector(dir, Math.min(L - palm, .53) / L);
+    ik2(a, b, h, cur.lerp(t, reachW), V(S === 'R' ? -.6 : .6, -.8, -.2), .15); rig.fk(pose, b);
   }
   const curve = (k, t) => { if (t <= k[0][0]) return k[0][1]; for (let i = 1; i < k.length; i++) if (t < k[i][0]) return lerp(k[i - 1][1], k[i][1], sstep(k[i - 1][0], k[i][0], t)); return k.at(-1)[1]; };
 
@@ -310,6 +318,7 @@ export async function createPlayer(G) {
   const mats = {}; model.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) mats[m.name] = m; });
   P.materials = mats; const lime = new THREE.Color(0xd7e04a), amber = new THREE.Color(0xff8a2a), red = new THREE.Color(0xff2f1c); let o2 = 1;
   const bars = [0, 1, 2, 3, 4].map(i => mats['status_' + i]).filter(Boolean); for (const m of bars) { m.emissive ??= new THREE.Color(); m.toneMapped = true; }
+  P.suit = suit;
   P.setStatus = f => { o2 = clamp(f, 0, 1); };
   function statusLights() { const col = o2 > .5 ? lime : o2 > .22 ? amber : red, blink = o2 < .15 ? .5 + .5 * Math.sin(G.time.elapsed * 9) : 1; bars.forEach((m, i) => { const on = clamp(o2 * bars.length - i, 0, 1); m.emissive.copy(col); m.emissiveIntensity = (on > .02 ? .4 + 2.2 * on : .02) * blink; }); }
   // helmet lamps
@@ -319,7 +328,7 @@ export async function createPlayer(G) {
   P.setLamps = v => { v = !!v; if (v === P.lamps) return; P.lamps = v; G.events.emit('lamps', v); G.audio?.play?.('click', { pos: P.pos, vol: .4 }); };
   P.lampPower = 90;
   // dust build-up on the suit: shared uniform injected into every opaque suit material
-  const dirt = { value: .25 }, dirtCol = { value: new THREE.Color(0x9a5f3c) }, footY = { value: 0 }; P.dirtUniform = dirt; P.setDirt = v => { dirt.value = clamp(v, 0, 1); };
+  const dirt = { value: .25 }, dirtCol = { value: suit ? new THREE.Color(.36, .15, .07) : new THREE.Color(0x9a5f3c) }, footY = { value: 0 }; P.dirtUniform = dirt; P.setDirt = v => { dirt.value = clamp(v, 0, 1); suit?.setDust(dirt.value * .35); };
   // quantised skinned meshes keep their scale in the inverse bind matrices; recover it so the dust noise has metric size
   const dirtScale = new Map(); model.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (!dirtScale.has(m)) dirtScale.set(m, (o.isSkinnedMesh ? new THREE.Matrix4().multiplyMatrices(o.skeleton.boneInverses[0], o.bindMatrix).getMaxScaleOnAxis() : o.getWorldScale(new V3()).x) || 1); });
   for (const m of new Set(Object.values(mats))) {
@@ -336,7 +345,7 @@ vec3 dq=vDirtP; float hgt=vDirtW.y-uFootY; float dm=.55*dn(dq*7.)+.3*dn(dq*23.)+
 float dA=smoothstep(.95-uDirt*.9,1.25-uDirt*.5,dm+.75*exp(-hgt*2.6)+.22*max(vDirtN.y,0.))*min(1.,.25+uDirt);
 diffuseColor.rgb=mix(diffuseColor.rgb,uDirtCol*(.75+.5*dm),dA*.82); roughnessFactor=mix(roughnessFactor,.96,dA);`);
       sh.uniforms.uDirtS = { value: dirtScale.get(m) ?? 1 };
-    }; m.customProgramCacheKey = () => 'suit-dirt'; m.needsUpdate = true;
+    }; m.customProgramCacheKey = () => 'suit-dirt:' + m.name; m.needsUpdate = true;
   }
   // wrist screen
   const wristMat = Object.values(mats).find(m => /wrist|screen/i.test(m.name)); let wctx = null, wrT = 0; if (wristMat) { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 160; wctx = cv.getContext('2d'); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; wristMat.emissiveMap = t; wristMat.emissive = new THREE.Color(1, 1, 1); wristMat.emissiveIntensity = 1.4; wristMat.needsUpdate = true; P.wristTex = t; }
@@ -347,6 +356,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,uDirtCol*(.75+.5*dm),dA*.82); roughnessFac
   const dbg = { clip: G.params.get('anim'), t: G.params.has('t') ? +G.params.get('t') : null, clock: 0 };
   P.debug = dbg; P.useProcedural = true; let prevVel = new V3(), prevYaw = 0;
   P.animate = dt => {
+    vi = qi_ = 0;
     if (dt <= 0) { object.position.copy(P.seated ? _zero : P.pos); return; }
     if (dbg.clip && clips[dbg.clip]) { // frozen inspection mode
       dbg.clock += dt; clips[dbg.clip].sample(dbg.t ?? dbg.clock, pose); rig.write(pose); object.position.copy(P.pos); object.rotation.y = P.yaw; rig.fk(pose); object.updateMatrixWorld(true); fxUpdate(dt); return;
@@ -377,7 +387,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,uDirtCol*(.75+.5*dm),dA*.82); roughnessFac
     P.state = P.dead ? 'dead' : P.seated ? 'seated' : !P.grounded ? (P.vel.y > 0 ? 'jump' : 'fall') : P.busy ? 'action' : landClip && landT < .25 ? 'land' : P.speed < .12 ? (P.crouch ? 'crouch' : 'idle') : P.speed < (FWD[0].v + FWD[1].v) / 2 ? 'walk' : P.speed < (FWD[1].v + FWD[2].v) / 2 ? 'lope' : 'sprint';
   };
   let actMask = null; const _zero = new V3();
-  function fxUpdate(dt) { lampI = damp(lampI, P.lamps ? 1 : 0, 14, dt); spot.intensity = lampI * P.lampPower; for (const m of lampMats) if (m.emissive) { m.emissive.setHex(0xfff1dc); m.emissiveIntensity = lampI * 6; } footY.value = P.pos.y; statusLights(); drawWrist(dt); }
+  function fxUpdate(dt) { const cd2 = G.camera.position.distanceToSquared(P.pos); setLod(G.quality === 'low' || cd2 > (farLod ? 121 : 156)); lampI = damp(lampI, P.lamps ? 1 : 0, 14, dt); spot.intensity = lampI * P.lampPower; for (const m of lampMats) if (m.emissive) { m.emissive.setHex(0xfff1dc); m.emissiveIntensity = lampI * 6; } footY.value = P.pos.y; statusLights(); drawWrist(dt); }
   P.update = dt => { if (!G.controller) P.animate(dt); };
   P.pose = pose; P.feet = feet;
 

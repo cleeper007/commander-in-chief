@@ -23,7 +23,7 @@ export function createMap(G, U) {
     x.putImageData(im, 0, 0); plate = cv;
   }
   const slice = ms => { if (plate || !job) return; const t0 = performance.now(); while (performance.now() - t0 < ms) if (job.next().done) { job = null; break; } };
-  G.events.on('ready', () => { if (!G.terrain?.height) return; job = build(); const idle = () => { slice(5); if (job) setTimeout(idle, 30); }; if (!G.shot || /map/.test(G.params.get('ui') ?? '')) idle(); });
+  G.events.on('ready', () => { if (!G.terrain?.height) return; job = build(); const ric = globalThis.requestIdleCallback, idle = d => { slice(ric && d?.timeRemaining ? Math.min(3, Math.max(1, d.timeRemaining())) : 2.5); if (job) ric ? ric(idle, { timeout: 400 }) : setTimeout(idle, 30); }; if (!G.shot || /map/.test(G.params.get('ui') ?? '')) idle(); });
 
   const view = { x: 0, z: 0, k: 1 };
   return { mount() {
@@ -48,6 +48,7 @@ export function createMap(G, U) {
       if (st.idx >= 10 && !st.flags.contact) { cx.beginPath(); M.site.route.forEach((q, i) => i ? cx.lineTo(X(q.x), Z(q.z)) : cx.moveTo(X(q.x), Z(q.z))); cx.lineWidth = 5; cx.strokeStyle = 'rgba(26,17,11,.6)'; cx.stroke(); cx.lineWidth = 2; cx.strokeStyle = '#dbe35a'; cx.stroke(); }
       dot({ x: 0, z: 0 }, 'Cairn Station', { sq: 1 }); if (view.k > .25) dot({ x: -70, z: 60 }, view.k > .5 ? 'Landing pad' : '', { r: 3.5 });
       if (st.idx >= 4) M.site.clay.forEach((q, i) => dot(q, i === 0 || view.k > .45 ? 'Clay' : '', { col: '#7cc8c0' })); if (st.idx >= 6) M.site.pods.forEach((q, i) => { if (!st.pods[i]) dot(q, `Pod ${i + 1}`, { col: '#f2c08a' }); }); if (st.idx >= 7 && !st.flags.ampTaken) dot(M.site.oldRover, 'Old rover', { col: '#f2c08a' });
+      if (st.flags.pantry === 1) dot(M.PANTRY, 'Pantry', { col: '#f2c08a' }); if (st.flags.pantry) for (const c of M.CORES) if (!st.cores.includes(c.id)) { const q = M.posOf(c.id); if (q) dot(q, view.k > .3 ? 'Core site' : '', { r: 3, col: '#cfd6c4' }); }
       if (st.idx >= 9) dot(M.site.relaySite, st.flags.relayUp ? 'Relay' : 'Relay site'); for (const v of M.PLACES) if (st.found.includes(v.id) && v.pos) dot(v.pos, view.k > .3 ? v.name : '', { r: 3 });
       if (G.rover?.pos) dot(G.rover.pos, Math.hypot(G.rover.pos.x, G.rover.pos.z) * view.k > 46 ? 'The Mule' : '', { sq: 1, col: '#cfd6c4' }); const o = M.objective?.(); if (o?.pos) dot(o.pos, null, { dia: 1, col: '#dbe35a' });
       if (p) { const a = G.player.yaw || 0; cx.save(); cx.translate(X(p.x), Z(p.z)); cx.rotate(Math.PI - a); cx.beginPath(); cx.moveTo(0, -11); cx.lineTo(7, 8); cx.lineTo(0, 4); cx.lineTo(-7, 8); cx.closePath(); cx.lineWidth = 3; cx.strokeStyle = '#1a110b'; cx.stroke(); cx.fillStyle = '#fffaf0'; cx.fill(); cx.restore(); }

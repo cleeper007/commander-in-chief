@@ -1,5 +1,6 @@
 """Dead explorer rover, half buried. Geometry from NASA's public domain Mars 2020 model; every texture, logo and marking is dropped and
 replaced by palette materials picked from the average colour under each face.  python3 tools/blender/props_oldrover.py [--fast]"""
+import os; os.environ.setdefault('BAKESIZE', '1024')
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from props_lib import *
 from mathutils import noise as mn
@@ -66,12 +67,14 @@ for g, items in groups.items():
 for o in list(bpy.data.objects): bpy.data.objects.remove(o)
 # wind drifts: a long tail on the lee side and skirts round the wheels, sunk edges so they melt into the terrain
 k.node('oldrover_drift')
-def drift(cx, cz, rx, rz, h, yaw, seed, n=30, m=14):
-    c, s = cos(yaw), sin(yaw)
+def drift(cx, cz, rx, rz, h, yaw, seed, n=32, m=18):  # wind tail: steep-ish nose, long feathered lee side, slope is zero at the rim
+    cy, sy = cos(yaw), sin(yaw)
     def f(u, v):
-        a = u * tau; r = v; x, z = cos(a) * r * rx * (1.5 if cos(a) > 0 else .8), sin(a) * r * rz; hh = h * (1 - r ** 1.6) * (1 + .35 * mn.noise(Vector((x * 1.6 + seed, z * 1.6, 0)))) - .10 * r ** 3 - .02 + .012 * mn.noise(Vector((x * 7, z * 7, seed))); return (cx + x * c + z * s, hh, cz + x * s - z * c)
+        a = u * tau; wob = 1 + .10 * sin(a * 2 + seed) + .06 * sin(a * 3 + seed * 2.3); q = v * wob; lx = cos(a) * q; lz = sin(a) * q; stretch = 1.0 if lx < 0 else 1.9
+        x = lx * rx * stretch; z = lz * rz * (1 - .30 * max(0, lx)); e = max(0, 1 - v * v); y = h * e * e * (1 + .10 * sin(x * 9 + seed + z * 3)) - .035 * v ** 6 - .004
+        return (cx + x * cy + z * sy, y, cz - x * sy + z * cy)
     k.grid(lambda u, v: f(1 - u, max(.02, v)), n, m, 'soil', closed_u=True, ang=80)
-drift(1.12, 1.22, .80, .50, .30, -.4, 1); drift(-1.12, 1.18, .55, .42, .15, -.4, 5); drift(1.15, .05, .60, .46, .20, -.4, 9); drift(1.10, -1.15, .65, .45, .24, -.4, 14); drift(.35, .35, 1.7, .8, .17, -.35, 21, 36, 18); drift(-1.1, -.1, .5, .4, .10, -.4, 31)
+drift(1.12, 1.22, .62, .50, .26, -.4, 1); drift(-1.12, 1.18, .46, .40, .13, -.4, 5); drift(1.15, .05, .50, .44, .17, -.4, 9); drift(1.10, -1.15, .52, .44, .20, -.4, 14); drift(.25, .30, 1.15, .85, .13, -.35, 21, 40, 20); drift(-1.1, -.1, .42, .38, .09, -.4, 31)
 k.build(); bk = f'{TMP}/oldrover_bake.png'
 if not FAST: os.environ['BAKEQ'] = '66'; k.bake(bk, 1024, dist=.5, tight=.05, samples=int(os.environ.get('SPP', 40)), skydist=1.5)
 k.export(f'{ROOT}/assets/models/oldrover.glb', bk if not FAST else None)

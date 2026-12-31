@@ -17,7 +17,7 @@ def material(name, col=(.8, .8, .8), r=.5, me=0, tex=None, em=None, alpha=1, emt
     k = bpy.data.materials.new(name); k.use_nodes = True; nt = k.node_tree; b = nt.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (*col, 1); b.inputs['Roughness'].default_value = r; b.inputs['Metallic'].default_value = me; k.use_backface_culling = True
     def img(p, cs): i = bpy.data.images.load(p); i.colorspace_settings.name = cs; t = nt.nodes.new('ShaderNodeTexImage'); t.image = i; return t
     if tex:
-        c = img(f'{W}/{tex}_color.png', 'sRGB'); nt.links.new(c.outputs[0], b.inputs['Base Color']); o = img(f'{W}/{tex}_orm.png', 'Non-Color'); sp = nt.nodes.new('ShaderNodeSeparateColor'); nt.links.new(o.outputs[0], sp.inputs[0]); nt.links.new(sp.outputs['Green'], b.inputs['Roughness']); nt.links.new(sp.outputs['Blue'], b.inputs['Metallic'])
+        c = img(f'{W}/{tex}_color.png', 'sRGB'); nt.links.new(c.outputs[0], b.inputs['Base Color']); Image.open(f'{W}/{tex}_orm.png').resize((1024, 1024), Image.BOX).save(f'{W}/{tex}_orm1k.png'); o = img(f'{W}/{tex}_orm1k.png', 'Non-Color'); sp = nt.nodes.new('ShaderNodeSeparateColor'); nt.links.new(o.outputs[0], sp.inputs[0]); nt.links.new(sp.outputs['Green'], b.inputs['Roughness']); nt.links.new(sp.outputs['Blue'], b.inputs['Metallic'])
         g = bpy.data.node_groups.get('glTF Material Output')
         if not g: g = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree'); g.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
         gn = nt.nodes.new('ShaderNodeGroup'); gn.node_tree = g; nt.links.new(sp.outputs['Red'], gn.inputs['Occlusion'])
@@ -83,7 +83,17 @@ M = dict(body=material('body', tex='soft'), hard=material('hard', tex='hard'))
 O = [build('body', soft, M['body']), build('hard', hard, M['hard'])]
 for i, q in enumerate(status): build(f'status_{i}', [q], material(f'status_{i}', (.01, .012, .005), .35, em=(.72, .85, .10)))
 build('lamps', lamps, material('lamp', (.9, .88, .8), .2, em=(1, .93, .80))); build('wrist_screen', screen, material('wrist_screen', (.004, .006, .006), .12, emt=f'{W}/screen.png'))
-hd = [p for p in parts if p['name'] in ('head', 'liner')]; build('head_inner', hd, material('head_inner', (.045, .046, .05), .85))
+hd = [p for p in parts if p['name'] in ('head', 'liner', 'hliner')]
+def head_col(p):
+    v = p['v'].astype(float); n = len(v); c = np.tile([.030, .032, .034], (n, 1))
+    if p['name'] == 'hliner': c[:] = [.075, .075, .072]
+    if p['name'] == 'head':
+        o = np.array([S.head_open(*q) for q in v]); c[:] = [.040, .060, .063]; face = o < -.0012; c[face] = [.235, .125, .078]
+        ax = np.abs(v[:, 0]); eye = (np.hypot(ax - .030, v[:, 2] - 1.731) < .0125) & (v[:, 1] < -.070); c[eye] = [.045, .026, .018]; brow = (np.abs(v[:, 2] - 1.748 + .10 * (ax - .02)) < .0045) & (ax > .009) & (ax < .046) & face; c[brow] = [.030, .019, .013]; lip = (np.abs(v[:, 2] - 1.679) < .0075) & (ax < .021) & face; c[lip] = [.200, .075, .055]
+        ear = (ax > .068) & (np.hypot(v[:, 1] - .008, v[:, 2] - 1.722) < .034); c[ear] = [.42, .39, .33]; seam = (ax < .0118) & (v[:, 2] > 1.77); c[seam] = [.010, .10, .108]; mic = (v[:, 1] < -.105) & (v[:, 0] < -.016); c[mic] = [.02, .02, .022]
+    return c
+hm = material('head_inner', (1, 1, 1), .82); hn = hm.node_tree; va = hn.nodes.new('ShaderNodeVertexColor'); va.layer_name = 'Col'; hn.links.new(va.outputs[0], hn.nodes['Principled BSDF'].inputs['Base Color'])
+ho = build('head_inner', hd, hm); C = np.concatenate([head_col(p) for p in hd]); at = ho.data.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); at.data.foreach_set('color', np.concatenate([C, np.ones((len(C), 1))], 1).astype('f4').ravel()); ho.data.color_attributes.active_color = at
 build('visor', [p for p in parts if p['name'] == 'visor'], material('visor', (.10, .065, .025), .04, alpha=.45))
 # --- LOD1 --------------------------------------------------------------------
 if '--nolod' not in sys.argv:

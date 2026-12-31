@@ -193,7 +193,9 @@ export async function createController(G) {
       let t0 = 0, t1 = t, ok = true; for (let i = 0; i < 3 && ok; i++) { if (Math.abs(v[i]) < 1e-7) { if (o[i] < lo[i] || o[i] > hi[i]) ok = false; } else { let a = (lo[i] - o[i]) / v[i], b = (hi[i] - o[i]) / v[i]; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) ok = false; } } if (ok && t0 > 0 && t0 < t) t = t0;
     }
     const S = 9; for (let i = 1; i <= S; i++) { const h = max * i / S; if (h > t + .3) break; const x = p.x + d.x * h, y = p.y + d.y * h, z = p.z + d.z * h, gy = P.groundAt(x, z, P.pos.y, 1.2) + .22; if (y < gy) { const h0 = max * (i - 1) / S, y0 = p.y + d.y * h0 - (P.groundAt(p.x + d.x * h0, p.z + d.z * h0, P.pos.y, 1.2) + .22), y1 = y - gy; t = Math.min(t, h0 + (h - h0) * clamp(y0 / Math.max(1e-4, y0 - y1), 0, 1)); break; } }
-    return Math.max(.35, t);
+    // greenhouse: the membrane is a barrel vault, its box colliders only cover the side walls
+    if (P.indoors && p.x > 6.5 && p.x < 18.4 && Math.abs(p.z) < 2.3) { const R = 2.35, oy = p.y - .7, A = d.y * d.y + d.z * d.z, B = oy * d.y + p.z * d.z, K = oy * oy + p.z * p.z - R * R; if (K < 0 && A > 1e-5) t = Math.min(t, (-B + Math.sqrt(B * B - A * K)) / A); }
+    return Math.max(P.indoors ? .1 : .35, t);
   }
   C.castCam = castCam;
 
@@ -245,7 +247,7 @@ export async function createController(G) {
     [A, a, b, B].forEach((k, j) => { toW(k.pos, k.rel, kp[j]); toW(k.look, k.lookRel ?? k.rel, kl[j]); });
     for (const e of ['x', 'y', 'z']) { cam.position[e] = cr1(kp[0][e], kp[1][e], kp[2][e], kp[3][e], u); look3[e] = cr1(kl[0][e], kl[1][e], kl[2][e], kl[3][e], u); }
     cam.up.set(0, 1, 0); cam.lookAt(look3); nT += dt; tr = Math.max(0, tr - 1.5 * dt); const hh = .0032 * c.hand * C.shake, s = tr * tr; cam.rotateX(nz(nT * .8, 1) * hh + nz(nT * 17, 4) * s * .03); cam.rotateY(nz(nT * .7, 2) * hh + nz(nT * 15, 5) * s * .03); cam.rotateZ((a.roll ?? 0) * (1 - u) + (b.roll ?? 0) * u + nz(nT * .6, 3) * hh * .6);
-    const f = lerp(a.fov ?? 45, b.fov ?? a.fov ?? 45, u); setFov(f); P.object.visible = true; if (a.dof || b.dof) G.post?.set?.({ dof: { on: true, focus: cam.position.distanceTo(look3), aperture: a.dof ?? b.dof } });
+    const f = lerp(a.fov ?? 45, b.fov ?? a.fov ?? 45, u); setFov(f); P.object.visible = cam.position.distanceToSquared(P.pos) < 62500; if (a.dof || b.dof) G.post?.set?.({ dof: { on: true, focus: cam.position.distanceTo(look3), aperture: a.dof ?? b.dof } });
   }
 
   // ---------- photo mode

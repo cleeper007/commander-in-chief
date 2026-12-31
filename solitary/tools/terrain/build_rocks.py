@@ -3,7 +3,7 @@ usage: python3 -I build_rocks.py <scratch> <out_assets>   out: data/rocks.bin(+.
 import bpy,sys,os,json,zlib,numpy as np
 from PIL import Image
 S,OUT=sys.argv[1],sys.argv[2]; R=S+'/terrain/src/'; W=S+'/terrain/bake'; os.makedirs(W,exist_ok=True)
-B,M,C,P=(3000,800,170),(1100,300,80),(9000,2400,500),(260,70,24)
+B,M,C,P=(3000,800,170,48),(1100,300,80,28),(9000,2400,500,160),(260,70,24,12)
 # name, folder, object name match, slot(page,x,y,size), lods, group
 L=[('b03','namaqualand_boulder_03','',(0,0,0,1024),B),('b04','namaqualand_boulder_04','',(0,1024,0,1024),B),('b06','namaqualand_boulder_06','',(0,0,1024,1024),B),('c02','namaqualand_cliff_02','',(0,1024,1024,1024),C),
  ('c01','namaqualand_cliff_01','',(1,0,0,1024),C),('b05','namaqualand_boulder_05','',(1,1024,0,1024),B)]
@@ -28,10 +28,11 @@ def bake(name,folder,match,slot,lods):
             m=o.modifiers.new('w','WELD'); m.merge_threshold=.004; bpy.ops.object.modifier_apply(modifier='w'); m=o.modifiers.new('d','DECIMATE'); m.ratio=t/len(o.data.polygons); m.use_collapse_triangulate=True; bpy.ops.object.modifier_apply(modifier='d')
         if o.data.has_custom_normals: bpy.ops.mesh.customdata_custom_splitnormals_clear()
         o.data.polygons.foreach_set('use_smooth',[True]*len(o.data.polygons)); lows.append(o); o.hide_render=True
-    # bake scan detail into lod0's tangent space
+    # bake scan detail into lod0's tangent space (cached)
+    if os.path.exists(f'{W}/{name}.npz') and not (ONLY and name in ONLY): lods=[]
     sz=slot[3]; low=lows[0]; low.hide_render=False; mat=bpy.data.materials.new('bk'); mat.use_nodes=True; low.data.materials.clear(); low.data.materials.append(mat); nt=mat.node_tree
     res={}
-    for kind in('NORMAL','AO','DIFFUSE'):
+    for kind in(('NORMAL','AO','DIFFUSE') if lods else ()):
         im=bpy.data.images.new('t'+kind,sz,sz,float_buffer=True,is_data=True); nd=nt.nodes.new('ShaderNodeTexImage'); nd.image=im; nt.nodes.active=nd
         bpy.ops.object.select_all(action='DESELECT'); hi.select_set(True); low.select_set(True); bpy.context.view_layer.objects.active=low; hi.hide_render=False
         kw=dict(type=kind,use_selected_to_active=True,cage_extrusion=.03,max_ray_distance=.08,margin=6)
@@ -39,7 +40,7 @@ def bake(name,folder,match,slot,lods):
         if kind=='NORMAL': kw['normal_space']='TANGENT'
         bpy.context.scene.cycles.samples=24 if kind=='AO' else 4
         bpy.ops.object.bake(**kw); a=np.empty(sz*sz*4,'f4'); im.pixels.foreach_get(a); res[kind]=a.reshape(sz,sz,4)[::-1,:,:3]
-    np.savez_compressed(f'{W}/{name}.npz',**res)
+    if lods: np.savez_compressed(f'{W}/{name}.npz',**res)
     for o in lows:
         me=o.data; me.calc_loop_triangles(); uvl=me.uv_layers[0].data; nl=len(me.loops); uv=np.empty(nl*2); uvl.foreach_get('uv',uv); uv=uv.reshape(-1,2); vi=np.empty(nl,'i4'); me.loops.foreach_get('vertex_index',vi)
         co=np.empty(len(me.vertices)*3); me.vertices.foreach_get('co',co); co=co.reshape(-1,3); nr=np.empty(nl*3); me.corner_normals.foreach_get('vector',nr); nr=nr.reshape(-1,3)
@@ -50,7 +51,7 @@ def bake(name,folder,match,slot,lods):
 def main():
     blob=[]; meta=dict(types=[]); off=0
     for e in L:
-        name=e[0]; c=f'{W}/{name}.geo.npy'
+        name=e[0]; c=f'{W}/{name}.geo4.npy'
         if os.path.exists(c) and not (ONLY and name in ONLY): dims,lods=np.load(c,allow_pickle=True)
         else:
             dims,lods=bake(*e); np.save(c,np.array([dims,lods],dtype=object),allow_pickle=True)

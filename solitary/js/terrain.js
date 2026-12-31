@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { createGroundMaterial } from './terrain_material.js';
 
-const GRID = 16, LEAF = 0.125, LEVELS = 13, OUTER = 40960, INST_W = 256, INST_H = 32, MAXI = INST_W * INST_H;
+const PATCH = 16 * 0.125, LEAF = 0.125, GRIDS = { low: 8, medium: 12, high: 16, ultra: 16 }, LEVELS = 13, OUTER = 40960, INST_W = 256, INST_H = 32, MAXI = INST_W * INST_H;
 const DN = 512, DTILE = 32;                        // sub-grid relief texture, 6.25 cm per texel
 const sstep = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 
@@ -50,7 +50,7 @@ function buildDetail() {
 
 export async function createTerrain(G) {
   const A = G.assets, meta = await A.json('data/terrain.json');
-  const raw = new Uint8Array(await A.inflate('data/height.bin'));
+  let raw = new Uint8Array(await A.inflate('data/height.bin'));
   const sites = await A.json('data/sites.json').catch(() => ({}));
 
   // ---------------------------------------------------------------- unpack
@@ -62,6 +62,7 @@ export async function createTerrain(G) {
     }
     return { ...l, H };
   });
+  raw = null; await yieldNow();
   const [Li, Lm, Lf] = L, W = Li.n, HH = Li.n + Lm.n;
   const mask = await loadMasks(G, W, HH, L);
   const atlas = new Uint8Array(W * HH * 4);
@@ -69,7 +70,7 @@ export async function createTerrain(G) {
   put(Li, 0, 0); put(Lm, 0, Li.n); put(Lf, Lm.n, Li.n);
   for (let j = 0; j < Li.n; j++) for (let i = 0; i < Li.n; i++) { const o = (j * W + i) * 4; atlas[o + 2] = mask.data[o + 1]; atlas[o + 3] = mask.data[o + 2]; }
   const T = (data, w, h, fmt, type, o = {}) => { const t = new THREE.DataTexture(data, w, h, fmt, type); t.minFilter = t.magFilter = THREE.NearestFilter; t.flipY = false; t.unpackAlignment = 1; Object.assign(t, o); t.needsUpdate = true; return t; };
-  const heightTex = T(atlas, W, HH, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const heightTex = T(atlas, W, HH, THREE.RGBAFormat, THREE.UnsignedByteType, { onUpdate: t => { t.image.data = null; } }); await yieldNow();
 
   const det = buildDetail();
   const half = new Uint16Array(det.length); for (let i = 0; i < det.length; i++) half[i] = THREE.DataUtils.toHalfFloat(det[i]);
@@ -115,15 +116,15 @@ export async function createTerrain(G) {
   }
 
   // ---------------------------------------------------------------- quadtree LOD
-  const R = { low: 4.6, medium: 5.2, high: 6.0, ultra: 8.0 }; let lodR = R[G.quality] ?? 6;
+  const R = { low: 4.1, medium: 4.1, high: 4.4, ultra: 7.0 }; let lodR = R[G.quality] ?? 4.4;
   const ranges = new Float32Array(16), rangesS = new Float32Array(16); let act = ranges;
-  const setRanges = () => { for (let k = 0; k < 16; k++) ranges[k] = LEAF * GRID * (1 << k) * lodR * (k < 7 ? 1 : 1 + Math.min(.8, (k - 6) * .2)), rangesS[k] = LEAF * GRID * (1 << k) * Math.max(4.2, lodR * .5); }; setRanges();
+  const setRanges = () => { for (let k = 0; k < 16; k++) ranges[k] = PATCH * (1 << k) * lodR * (k < 7 ? 1 : 1 + Math.min(.8, (k - 6) * .2)), rangesS[k] = PATCH * (1 << k) * 4.1; }; setRanges();
   const instData = new Float32Array(MAXI * 4), instTex = T(instData, INST_W, INST_H, THREE.RGBAFormat, THREE.FloatType);
   const yb = new Map();
   function bounds(lv, ix, iz) { // y range for a node, cached
     if (lv < 5) { const s = 5 - lv; return bounds(5, ix >> s, iz >> s); }
     const key = lv * 4e9 + (ix + 32768) * 65536 + (iz + 32768); let b = yb.get(key); if (b) return b;
-    const S = LEAF * GRID * (1 << lv), n = 16, x0 = ix * S, z0 = iz * S; let lo = 1e9, hi = -1e9;
+    const S = PATCH * (1 << lv), n = 16, x0 = ix * S, z0 = iz * S; let lo = 1e9, hi = -1e9;
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const h = base(x0 + S * i / n, z0 + S * j / n); if (h < lo) lo = h; if (h > hi) hi = h; }
     const m = .4 + (hi - lo) * .12; b = [lo - m, hi + m]; yb.set(key, b); return b;
   }
@@ -132,20 +133,20 @@ export async function createTerrain(G) {
   function vis(x0, y0, z0, x1, y1, z1) { for (let p = 0; p < 24; p += 4) if (pl[p] * (pl[p] > 0 ? x1 : x0) + pl[p + 1] * (pl[p + 1] > 0 ? y1 : y0) + pl[p + 2] * (pl[p + 2] > 0 ? z1 : z0) + pl[p + 3] < 0) return false; return true; }
   let cursor = 0;
   function walk(lv, ix, iz, minL) {
-    const S = LEAF * GRID * (1 << lv), x0 = ix * S, z0 = iz * S;
+    const S = PATCH * (1 << lv), x0 = ix * S, z0 = iz * S;
     if (x0 >= OUTER || z0 >= OUTER || x0 + S <= -OUTER || z0 + S <= -OUTER) return;
     const b = bounds(lv, ix, iz); if (!vis(x0, b[0], z0, x0 + S, b[1], z0 + S)) return;
     const dx = Math.max(x0 - cam.x, 0, cam.x - x0 - S), dz = Math.max(z0 - cam.z, 0, cam.z - z0 - S), d = Math.sqrt(dx * dx + dz * dz + camH * camH);
     if (lv > minL && d < act[lv - 1] || S > 8192) { const a = ix * 2, c = iz * 2; walk(lv - 1, a, c, minL); walk(lv - 1, a + 1, c, minL); walk(lv - 1, a, c + 1, minL); walk(lv - 1, a + 1, c + 1, minL); return; }
     if (cursor >= MAXI) return;
-    const o = cursor++ * 4; instData[o] = x0; instData[o + 1] = z0; instData[o + 2] = S / GRID; instData[o + 3] = lv;
+    const o = cursor++ * 4; instData[o] = x0; instData[o + 1] = z0; instData[o + 2] = S / grid; instData[o + 3] = lv;
   }
   const fr = new THREE.Frustum(), pm = new THREE.Matrix4();
   function select(viewCam, shadow) {
     pm.multiplyMatrices(viewCam.projectionMatrix, viewCam.matrixWorldInverse); fr.setFromProjectionMatrix(pm, viewCam.coordinateSystem, viewCam.reversedDepth);
     fr.planes.forEach((p, i) => { pl[i * 4] = p.normal.x; pl[i * 4 + 1] = p.normal.y; pl[i * 4 + 2] = p.normal.z; pl[i * 4 + 3] = p.constant; });
     // coarse cascades cannot resolve fine triangles, do not pay for them
-    const tex = shadow ? (viewCam.right - viewCam.left) / 2048 : 0, minL = shadow ? Math.max(1, Math.min(5, Math.round(Math.log2(tex / 1.2 / LEAF)))) : 0; act = shadow ? rangesS : ranges;
+    const tex = shadow ? (viewCam.right - viewCam.left) / 2048 : 0, minL = !shadow ? 0 : tex < .02 ? 1 : tex < .1 ? 2 : tex < .6 ? 3 : 6; act = shadow ? rangesS : ranges;
     const start = cursor; for (const a of [-1, 0]) for (const b of [-1, 0]) walk(15, a, b, minL);
     return start;
   }
@@ -156,10 +157,15 @@ export async function createTerrain(G) {
     if (begin.f !== f || cursor > MAXI * .6) { begin.f = f; cursor = 0; }
   }
 
-  const verts = new Float32Array((GRID + 1) ** 2 * 3), idx = [];
-  for (let j = 0, k = 0; j <= GRID; j++) for (let i = 0; i <= GRID; i++) { verts[k++] = i; verts[k++] = 0; verts[k++] = j; }
-  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const a = j * (GRID + 1) + i, b = a + 1, c = a + GRID + 1, d = c + 1; if ((i + j) & 1) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b); }
-  const geo = new THREE.InstancedBufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(verts, 3)); geo.setIndex(idx); geo.instanceCount = 1;
+  let sf = -1;
+  const geo = new THREE.InstancedBufferGeometry(); let grid = 16;
+  function setGrid(n) {
+    grid = n; const verts = new Float32Array((n + 1) ** 2 * 3), idx = [];
+    for (let j = 0, k = 0; j <= n; j++) for (let i = 0; i <= n; i++) { verts[k++] = i; verts[k++] = 0; verts[k++] = j; }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1; if ((i + j) & 1) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b); }
+    geo.dispose(); geo.setAttribute('position', new THREE.BufferAttribute(verts, 3)); geo.setIndex(idx); geo.instanceCount = 1;
+  }
+  setGrid(GRIDS[G.quality] ?? 16);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
 
   const uniforms = {
@@ -170,10 +176,10 @@ export async function createTerrain(G) {
   const mat = await createGroundMaterial(G, { uniforms, W, HH, L, mask, T, base });
   const mesh = new THREE.Mesh(geo, mat.surface); mesh.customDepthMaterial = mat.depth; mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'terrain'; mesh.matrixAutoUpdate = false;
   const flush = (start, m) => { geo.instanceCount = Math.max(cursor - start, 0); count = geo.instanceCount; uniforms.uInstOff.value = start; instTex.needsUpdate = true; m.uniformsNeedUpdate = true; };
-  mesh.onBeforeRender = (r, s, c) => { begin(c); flush(select(c, false), mat.surface); T_.stats.nodes = count; T_.stats.tris = count * GRID * GRID * 2; };
-  mesh.onBeforeShadow = (r, o, c, sc) => { begin(c); flush(select(sc, true), mat.depth); T_.stats.shadowTris = count * 512; };
+  mesh.onBeforeRender = (r, s, c) => { begin(c); flush(select(c, false), mat.surface); T_.stats.nodes = count; T_.stats.tris = count * grid * grid * 2; };
+  mesh.onBeforeShadow = (r, o, c, sc) => { begin(c); flush(select(sc, true), mat.depth); if (sf !== r.info.render.frame) { sf = r.info.render.frame; T_.stats.shadow = []; } T_.stats.shadow.push(count * grid * grid * 2); };
   G.scene.add(mesh);
-  G.events.on('quality', q => { lodR = R[q] ?? 6; setRanges(); mat.setQuality?.(q); });
+  G.events.on('quality', q => { lodR = R[q] ?? 4.4; setRanges(); setGrid(GRIDS[q] ?? 16); mat.setQuality?.(q); });
 
   const T_ = {
     mesh, meta, sites, height, normal, slope, surface, gravel, baseHeight: base, sand: (x, z) => maskAt(x, z, 1), rockiness: (x, z) => maskAt(x, z, 2), albedo: (x, z) => maskAt(x, z, 0), dust: (x, z) => maskAt(x, z, 3), padFactor: padF,
@@ -185,9 +191,10 @@ export async function createTerrain(G) {
   return T_;
 }
 
+const yieldNow = () => new Promise(r => setTimeout(r, 0));
 async function loadMasks(G, W, HH, L) { // RGBA atlas in the same layout as heights: albedo, sand, rock, dust
   const data = new Uint8Array(W * HH * 4);
-  const grab = async (path) => { const t = await G.assets.tex(path, { mips: false, flipY: false }), im = t.image, c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, im.width, im.height); };
+  const grab = async (path) => { const t = await G.assets.tex(path, { mips: false, flipY: false }), im = t.image, c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' }); x.drawImage(im, 0, 0); const d = x.getImageData(0, 0, im.width, im.height); c.width = c.height = 0; await yieldNow(); return d; };
   const [al, mk] = await Promise.all([grab('tex/ground_macro.webp'), grab('tex/ground_mask.webp')]);
   for (let j = 0; j < HH; j++) for (let i = 0; i < W; i++) {
     const o = (j * W + i) * 4;

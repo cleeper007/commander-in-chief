@@ -21,6 +21,7 @@ export async function createUI(G) {
   const root = document.getElementById('ui') ?? document.body.appendChild(h('div', { id: 'ui' }));
   const U = { h, clamp, fmtDist, fmtHour, root, stack: [], settings: { quality: G.quality, sensitivity: 1, invert: false, master: .9, music: .7, sfx: 1, suit: .8, subtitles: 1, colour: false, calm: matchMedia('(prefers-reduced-motion:reduce)').matches, text: 1 } };
   const set = U.settings; try { Object.assign(set, JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch { /* defaults */ }
+  set.quality = 'auto'; try { set.quality = localStorage.getItem('solitary.quality') || 'auto'; } catch { /* automatic */ } // the player's own choice lives under its own key; otherwise main.js decides
   const S = () => G.survival, M = () => G.missions, sfx = n => { try { G.audio?.play?.(n); } catch { /* optional */ } };
   U.sfx = sfx;
 
@@ -119,22 +120,26 @@ export async function createUI(G) {
   on('fx:wind', () => {});
 
   // ================================================================ settings
-  U.saveSettings = () => { try { localStorage.setItem(SAVE, JSON.stringify(set)); localStorage.setItem('solitary.quality', set.quality); } catch { /* private window */ } };
+  U.saveSettings = () => { try { localStorage.setItem(SAVE, JSON.stringify({ ...set, quality: undefined })); } catch { /* private window */ } };
   U.apply = () => {
     document.body.classList.toggle('cb', !!set.colour); document.body.classList.toggle('calm', !!set.calm); root.style.setProperty('--ts', set.text); root.style.setProperty('--sub', set.subtitles || 1);
     const C = G.controller; if (C) { C.sensitivity = set.sensitivity; C.invertY = set.invert; C.shake = set.calm ? 0 : 1; }
     for (const b of ['master', 'music', 'sfx', 'suit']) try { G.audio?.volume?.(b, set[b]); } catch { /* optional */ }
-    if (G.quality !== set.quality && !G.params.has('q')) { G.quality = set.quality; G.events.emit('quality', set.quality); G.resize?.(); }
   };
+  U.setQuality = q => { // only ever called from the settings menu
+    set.quality = q; let tier = q; try { q === 'auto' ? localStorage.removeItem('solitary.quality') : localStorage.setItem('solitary.quality', q); } catch { /* private window */ }
+    if (q === 'auto') tier = G.autoQuality?.() ?? G.quality; if (tier && tier !== G.quality) { G.quality = tier; G.events.emit('quality', tier); G.resize?.(); }
+  };
+  on('notice', n => n?.text && toast(n.text));
 
   // ================================================================ per frame
-  const cv = el.compass, cx = cv.getContext('2d'); let cw = 0;
+  const cv = el.compass, cx = cv.getContext('2d'); let cw = 0, cR = { width: 0, height: 0 }, promptW = 200, promptL = '';
   const v3 = G.THREE ? new G.THREE.Vector3() : null, fw = G.THREE ? new G.THREE.Vector3() : null;
   const css = n => getComputedStyle(document.body).getPropertyValue(n).trim() || '#fff'; let COL = {};
   const recol = () => { const st = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); for (const k of ['bone', 'lime', 'teal', 'heat', 'bad']) COL[k] = (b.getPropertyValue('--' + k) || st.getPropertyValue('--' + k)).trim(); };
   function compass(yaw) {
-    const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio); if (cw !== r.width * dpr) { cw = r.width * dpr; cv.width = cw; cv.height = r.height * dpr; }
-    const W = r.width, H = r.height; if (!W) return; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, H); cx.textAlign = 'center'; cx.lineCap = 'butt';
+    const dpr = Math.min(2, devicePixelRatio); if (cw !== innerWidth * dpr || !cR.width) { cR = cv.getBoundingClientRect(); if (!cR.width) return; cw = innerWidth * dpr; cv.width = cR.width * dpr; cv.height = cR.height * dpr; }
+    const W = cR.width, H = cR.height; if (!W) return; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, H); cx.textAlign = 'center'; cx.lineCap = 'butt';
     const span = W < 500 ? 80 : 110, X = a => { let d = ((a - yaw) % 360 + 540) % 360 - 180; return Math.abs(d) > span / 2 ? null : W / 2 + d / span * W; }, Y = x => 14 + 9 * ((x - W / 2) / (W / 2)) ** 2, A = x => clamp(1.25 * (1 - Math.abs(x - W / 2) / (W / 2)) * 1.6);
     cx.font = `${W < 500 ? 12 : 13}px B612, sans-serif`; cx.shadowColor = 'rgba(19,12,8,.9)'; cx.shadowBlur = 4;
     for (let a = 0; a < 360; a += 5) { const x = X(a); if (x == null) continue; const m = a % 45 === 0, y = Y(x); cx.globalAlpha = A(x) * (m ? 1 : a % 15 ? .38 : .65); cx.strokeStyle = COL.bone; cx.lineWidth = m ? 2 : 1.2; cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x, y + (m ? 9 : a % 15 ? 4 : 6)); cx.stroke(); if (m || a % 15 === 0) { cx.fillStyle = COL.bone; cx.globalAlpha = A(x) * (m ? 1 : .55); if (m || W > 500) cx.fillText(m ? ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][a / 45] : a, x, y + 23); } }
@@ -192,7 +197,7 @@ export async function createUI(G) {
     // prompt, pinned to the thing itself
     const p = G.controller?.prompt ?? null, isTouch = document.body.classList.contains('touch');
     if (p) {
-      const q = project(p.pos); const w = el.prompt.offsetWidth || 200; const x = q ? clamp(q.x - 18, 14, innerWidth - w - 14) : innerWidth / 2 - w / 2, y = q ? clamp(q.y - 18, 150, innerHeight - (isTouch ? 260 : 210)) : innerHeight * .6;
+      const q = project(p.pos); if (promptL !== p.label) { promptL = p.label; st(pText, p.label); promptW = el.prompt.offsetWidth || 200; } const w = promptW; const x = q ? clamp(q.x - 18, 14, innerWidth - w - 14) : innerWidth / 2 - w / 2, y = q ? clamp(q.y - 18, 150, innerHeight - (isTouch ? 260 : 210)) : innerHeight * .6;
       el.prompt.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; st(pText, p.label); st(keyT, G.controller?.input?.source === 'pad' ? 'X' : isTouch ? '' : 'E'); ring.setAttribute('stroke-dasharray', `${(p.progress * 100).toFixed(1)} 100`);
     }
     if ((p?.id ?? null) !== promptId) { promptId = p?.id ?? null; el.prompt.classList.toggle('gone', !p); pHint.hidden = !(p && p.hold > .2 && (M()?.state?.idx ?? 9) < 5); T.use.hidden = !p; T.use.textContent = p && p.hold > .2 ? 'Hold' : 'Use'; }

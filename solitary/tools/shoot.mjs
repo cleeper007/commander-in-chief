@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process'; import http from 'node:http';
 const ping = () => new Promise(r => http.get('http://127.0.0.1:8123/index.html', x => { x.resume(); r(true); }).on('error', () => r(false)));
 let srv = null;
 if (!(await ping())) { srv = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname], { stdio: 'ignore', detached: true }); srv.unref(); for (let i = 0; i < 40 && !(await ping()); i++) await new Promise(r => setTimeout(r, 100)); }
+const { browserSlot } = await import('./slots.mjs'); await browserSlot();
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
 let code = 0;
 try {

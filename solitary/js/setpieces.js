@@ -30,7 +30,7 @@ export async function createSetpieces(G, U) {
     cairn() { const g = new THREE.Group(); let y = 0; for (const [r, hgt] of [[.42, .26], [.33, .2], [.27, .19], [.2, .15], [.12, .1]]) { const s = new THREE.IcosahedronGeometry(r, 3), p = s.attributes.position, k = rnd() * 9; for (let i = 0; i < p.count; i++) { const x = p.getX(i), yy = p.getY(i), z = p.getZ(i), n = 1 + .09 * Math.sin(x * 9 + k) * Math.cos(z * 11 + k) + .05 * Math.sin(yy * 23 + k); p.setXYZ(i, x * n, yy / r * hgt * .62 * n, z * n * .86); } s.computeVertexNormals(); const o = mesh(s, std([0x5a4e45, 0x6d5644, 0x4b4642][Math.floor(rnd() * 3)], .96), (rnd() - .5) * .06, y + hgt * .5, (rnd() - .5) * .06, g); o.rotation.y = rnd() * 6; y += hgt * .96; } return g; },
     stake() { const g = new THREE.Group(); mesh(cyl(.012, .012, 1.1, 8), mat.alu, 0, .5, 0, g); const f = mesh(box(.2, .12, .004), mat.lime.clone(), .1, .98, 0, g); f.material.emissiveIntensity = .05; return g; },
   };
-  const build = (name, ...a) => spawn(name) ?? make[name.replace(/_\d+$/, '')]?.(...a) ?? make[name](...a);
+  const build = (name, ...a) => spawn(name) ?? standin(name, ...a); const standin = (name, ...a) => { const o = make[name](...a); o.userData.standin = true; return o; };
 
   // ------------------------------------------------------------------ things on the ground
   const items = {}; let built = false, relay = null, pack = null, packOff = null, cable = null, ship = null, bags = [], lights = [];
@@ -41,6 +41,8 @@ export async function createSetpieces(G, U) {
     group.add(put(make.cairn(), -97, 85.2, { tilt: false }));
     for (let i = 0; i < 5; i++) { const it = G.interactables.find(k => k.id === 'debris_' + i); if (!it) continue; const o = spawn('debris_' + i) ?? make.debris(i); put(o, it.pos.x, it.pos.z, { yaw: rnd() * 6 }); group.add(o); items['debris_' + i] = o; }
     for (let i = 0; i < 6; i++) { const it = G.interactables.find(k => k.id === 'beacon_' + i); if (!it) continue; const o = build('pad_beacon'); o.traverse(m => { if (m.isMesh && m.material.emissive && /beacon|lamp/.test(m.material.name + m.name + (m.parent?.name ?? ''))) { m.material = m.material.clone(); (o.lit ??= []).push(m.material); } }); if (!o.lit && o.nodes?.beacon_light?.material) o.lit = [o.nodes.beacon_light.material]; put(o, it.pos.x, it.pos.z, { tilt: false }); group.add(o); items['beacon_' + i] = o; }
+    if (M().PANTRY) { const o = spawn('crate'); if (o) { put(o, M().PANTRY.x, M().PANTRY.z, { y: -.22, yaw: .7 }); group.add(o); items.pantry = o; } }
+    for (const c of M().CORES ?? []) { const p = M().posOf(c.id); if (!p) continue; const o = make.stake(); put(o, p.x + .5, p.z + .3, { tilt: false, yaw: rnd() * 6 }); group.add(o); items[c.id] = o; }
     relay = build('relay_deployed'); put(relay, site.relaySite.x, site.relaySite.z, { tilt: false, yaw: 0 }); group.add(relay);
   }
   let relayYaw = 0;
@@ -49,8 +51,9 @@ export async function createSetpieces(G, U) {
     for (const x of M().FINDS) if (items[x.id]) items[x.id].visible = !st.found.includes(x.id);
     for (let i = 0; i < 5; i++) if (items['debris_' + i]) items['debris_' + i].visible = !!st.debris[i] && (st.running || G.shot);
     for (let i = 0; i < 6; i++) if (items['beacon_' + i]) items['beacon_' + i].visible = !!st.beacons[i];
+    if (items.pantry) items.pantry.visible = !!f.pantry; for (const c of M().CORES ?? []) if (items[c.id]) items[c.id].visible = !!f.pantry;
     relay.visible = !!f.relayUp; const carry = !!G.inventory?.count?.('relay') && !S()?.seated;
-    if (carry && !packOff) { pack ??= build('relay_packed'); try { packOff = G.player?.attach?.(pack, 'back', { pos: [0, 0, -.13] }) ?? null; } catch (e) { console.warn(e); } } else if (!carry && packOff) { try { packOff(); } catch { /* gone */ } pack?.removeFromParent(); packOff = null; }
+    if (carry && !packOff) { pack ??= build('relay_packed'); try { packOff = G.player?.attach?.(pack, 'back', pack.userData.standin ? { pos: [0, 0, -.13] } : undefined) ?? null; } catch (e) { console.warn(e); } } else if (!carry && packOff) { try { packOff(); } catch { /* gone */ } pack?.removeFromParent(); packOff = null; }
     const n = Math.min(4, Math.ceil((G.inventory?.bed?.clay || 0) / 2)); while (bags.length < n) { const b = build('clay_bag'); if ((G.rover?.addCargo?.(b) ?? -1) < 0) break; bags.push(b); } while (bags.length > n) { const b = bags.pop(), i = G.rover?.cargo?.indexOf?.(b) ?? -1; if (i >= 0) G.rover.removeCargo(i); else b.removeFromParent(); }
     if (S()?.st.linked && !cable && G.rover?.pos) { const a = v(G.rover.pos.x, G.rover.pos.y + .75, G.rover.pos.z), b = v(-7.3, .8, 2.4), pts = [a]; for (let k = 1; k < 9; k++) { const q = a.clone().lerp(b, k / 9); q.x += Math.sin(k * 1.9) * .5; q.z += Math.cos(k * 1.4) * .5 + 5.5 * Math.sin(k / 9 * Math.PI); q.y = gy(q.x, q.z) + .03; pts.push(q); } pts.push(b); cable = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 90, .018, 6), mat.dark, 0, 0, 0, group); } else if (!S()?.st.linked && cable) { cable.removeFromParent(); cable.geometry.dispose(); cable = null; }
   };
@@ -81,17 +84,19 @@ export async function createSetpieces(G, U) {
     try {
       if (C?.cine && pl) {
         pl.enabled = false; pl.teleport(sp[0], null, sp[1], Math.PI * .93); const h0 = gy(sp[0], sp[1]);
-        G.audio?.music?.('calm'); C.cine([{ t: 0, pos: [sp[0] + 4.6, h0 + 1.35, sp[1] + 5.4], look: [sp[0] + .3, h0 + 1.65, sp[1] - 2], fov: 38 }, { t: 9, pos: [sp[0] + 3.4, h0 + 1.0, sp[1] + 4.6], look: [sp[0] + .2, h0 + 2.7, sp[1] - 6], fov: 40 }], { blendOut: 0 }); G.post?.cut?.();
-        pl.play?.('interact', { loop: true }); await wait(2.6); G.audio?.play?.('notify'); pl.stop?.(); pl.play?.('look_up', { hold: true });
-        G.fx?.airburst?.(v(-60, 0, -40)); await wait(3.2); pl.stop?.(); C.addTrauma?.(.9); await wait(1.1); C.addTrauma?.(1); pl.play?.('stumble'); await wait(1.5); post({ fade: 1, fadeColor: [.02, .013, .009] }); G.audio?.play?.('impact'); W('mast', 'fallen'); await wait(2.2);
+        // calm for two seconds, then the streak (1.7 s), the flash, the boom 1.5 s behind it, and the pieces landing
+        G.audio?.music?.('calm'); C.cine([{ t: 0, pos: [sp[0] + 4.4, h0 + 1.25, sp[1] + 5.2], look: [sp[0] - .2, h0 + 1.75, sp[1] - 2], fov: 40 }, { t: 2.4, pos: [sp[0] + 4.1, h0 + 1.2, sp[1] + 5.0], look: [sp[0] - .2, h0 + 1.95, sp[1] - 2], fov: 40 }, { t: 4.4, pos: [sp[0] + 3.7, h0 + 1.05, sp[1] + 4.7], look: [sp[0], h0 + 2.9, sp[1] - 4], fov: 46 }, { t: 9, pos: [sp[0] + 3.5, h0 + 1.0, sp[1] + 4.5], look: [sp[0] + .2, h0 + 2.3, sp[1] - 4], fov: 48 }], { blendOut: 0 }); G.post?.cut?.();
+        pl.play?.('wrist_check'); await wait(2.2); pl.stop?.(); pl.play?.('look_up', { hold: true }); G.fx?.airburst?.(v(-60, 0, -40)); await wait(1.7); C.addTrauma?.(.25); await wait(1.5); C.addTrauma?.(1); pl.stop?.(); pl.play?.('stumble');
+        await wait(1.0); C.addTrauma?.(1); W('mast', 'fallen'); for (const i of [1, 2, 4, 6, 7]) W('panel_' + i, 'scattered'); await wait(.55); post({ fade: 1, fadeColor: [.02, .013, .009] }); G.audio?.play?.('impact'); await wait(1.5);
       }
     } catch (e) { console.warn('[intro]', e); }
     M().newGame(diff); W('mast', 'fallen'); G.time.scale = 1; P.sync(); G.audio?.music?.(null); post({ fade: 1, damage: .8 }); G.audio?.play?.('alarm_low');
     try {
       if (C?.cine && pl) {
         pl.enabled = false; const p = pl.pos, yaw = pl.yaw, f = v(Math.sin(yaw), 0, Math.cos(yaw)), s = v(f.z, 0, -f.x), at = (a, b, c) => p.clone().addScaledVector(f, a).addScaledVector(s, b).add(v(0, c, 0));
-        const a = pl.play?.('wake_up', { hold: false }); C.cine([{ t: 0, pos: at(1.7, 1.5, .55), look: at(.2, 0, .35), fov: 40 }, { t: 3.5, pos: at(1.2, 1.7, .9), look: at(.1, 0, .9), fov: 42 }, { t: 6.4, pos: at(-2.4, -.75, 1.75), look: at(6, 0, 1.7), fov: 52 }], { blendOut: 1.2 }); G.post?.cut?.();
-        for (let k = 0; k < 14 && !skipped; k++) { post({ fade: 1 - (k + 1) / 14 }); await wait(.13); } post({ fade: 0 }); M().debug.say('wake0'); await wait(3.4); G.audio?.play?.('alarm'); M().debug.say('wake1'); await wait(1.6); if (skipped) pl.stop?.(); await Promise.race([a?.done ?? null, wait(1.5)]);
+        // wake_up is 11 s at normal speed: face down, hands under at 5.4, on her feet at 9.2
+        const sp1 = 1.35, a = pl.play?.('wake_up', { hold: false, speed: sp1 }); C.cine([{ t: 0, pos: at(1.5, 1.35, .42), look: at(.35, 0, .28), fov: 38 }, { t: 3.4, pos: at(1.45, 1.6, .6), look: at(.25, 0, .5), fov: 40 }, { t: 5.6, pos: at(.6, 2.3, 1.15), look: at(.1, 0, 1.0), fov: 44 }, { t: 8.2, pos: at(-2.7, -.6, 1.72), look: at(6, -.1, 1.55), fov: 52 }], { blendOut: .9 }); G.post?.cut?.();
+        for (let k = 0; k < 16 && !skipped; k++) { post({ fade: 1 - (k + 1) / 16 }); await wait(.11); } post({ fade: 0 }); M().debug.say('wake0'); await wait(2.6); G.audio?.play?.('alarm'); M().debug.say('wake1'); await wait(3.6); if (skipped) pl.stop?.(); else await Promise.race([a?.done ?? null, wait(1.2)]);
       }
     } catch (e) { console.warn('[intro]', e); }
     post({ fade: 0 }); C?.cine?.(null); if (pl) { pl.enabled = true; } if (C) { C.yaw = G.player.yaw; C.pitch = .12; } note.remove(); P.busy = false; if (skipped) { M().debug.say('wake1'); } U.sync();
@@ -103,7 +108,7 @@ export async function createSetpieces(G, U) {
     const st = M()?.state; const show = st && (st.landing != null || (st.flags.landed && st.flags.burn !== 'no')); if (!show) { if (ship) ship.visible = false; return; }
     if (!ship) { ship = G.props?.wayfarer ?? make.wayfarer(); group.add(ship); } const pad = v(-70, gy(-70, 60), 60); ship.visible = true; let y = 0, thr = 0;
     if (st.landing != null && st.landing <= 8) { const r = G.fx?.landing?.(st.landing, pad); const t = st.landing; y = r?.y ?? (t < 0 ? .5 * 1.9 * t * t * 1.6 : 0); thr = r?.throttle ?? (t < 0 ? 1 : 0); G.audio?.loop?.('retro', t < .4, { pos: pad }); G.audio?.set?.('throttle', thr); if (r?.shake) G.controller?.addTrauma?.(r.shake * dt * 2); }
-    ship.position.set(pad.x, pad.y + y, pad.z); ship.traverse(o => { if (o.isMesh && /engine_glow/.test(o.material?.name ?? '')) o.material.emissiveIntensity = thr * 18; });
+    ship.position.set(pad.x, pad.y + y, pad.z); ship.traverse(o => { if (o.isMesh && /engine_glow/.test(o.material?.name ?? '')) o.material.emissiveIntensity = thr * 12; });
     if (P.landCam) P.landCam.obj.position.set(pad.x, pad.y + y + 3.4, pad.z);
   }
   G.events.on('touchdown', () => { G.fx?.landing?.(null); G.audio?.loop?.('retro', false); G.player?.stop?.(); if (G.player) G.player.enabled = true; setTimeout(() => { G.controller?.cine?.(null); U.hideHud(false); P.landCam?.obj.removeFromParent(); P.landCam = null; }, 600); });
@@ -111,11 +116,19 @@ export async function createSetpieces(G, U) {
   G.events.on('use', () => setTimeout(P.sync, 30)); G.events.on('crafted', () => setTimeout(P.sync, 30)); G.events.on('restored', () => { if (G.player) { G.player.dead = false; G.player.stop?.(); } setTimeout(P.sync, 30); });
   G.events.on('ready', () => { G.missions && P.sync(); });
 
-  let t = 0, vents = null;
+  let t = 0, jet = null; const gp = v(0, 0, 0), gd = v(0, 0, 0);
+  // doors that swing, and the tool in her hand while she works
+  const ease = (o, ax, to, dt, k = 1.6) => { if (o) o.rotation[ax] += clamp1(to - o.rotation[ax], k * dt); }, clamp1 = (d, m) => Math.max(-m, Math.min(m, d));
+  const doors = dt => { const st = M().state, pl = G.props?.placed; if (pl) for (let i = 0; i < 3; i++) ease(node(pl['pod_' + i], 'pod_door'), 'y', st.pods[i] ? 2 : 0, dt); if (items.pantry) ease(node(items.pantry, 'crate_lid'), 'x', st.flags.pantry === 2 ? -1.9 : 0, dt); if (ship?.visible) ease(G.props?.wayfarerNodes?.hatch ?? node(ship, 'hatch'), 'y', st.flags.landed && st.landing == null | st.landing > 5 ? -1.8 : 0, dt, .5); };
+  const TOOL = [[/^clay_/, () => G.inventory?.tools?.drill ? 'drill' : 'scoop'], [/^core_/, () => 'drill'], [/^beacon_/, () => 'hammer'], [/^mast$|^oldrover$/, () => 'welder'], [/^breach_/, () => 'patch_roll']], cache = {}; let held = null, heldOff = null, rest = 0;
+  const hands = dt => { const p = G.controller?.prompt, want = p && p.progress > 0 && p.hold > .3 ? TOOL.find(k => k[0].test(p.id))?.[1]() ?? null : null; if (want) rest = .25; else if ((rest -= dt) > 0) return; if (want === held) return; if (heldOff) { try { heldOff(); } catch { /* gone */ } cache[held]?.removeFromParent(); heldOff = null; } held = want; if (want) { const o = cache[want] ??= spawn(want); if (o) heldOff = G.player?.attach?.(o, 'handR') ?? null; } };
+  const gloveJet = () => { // the leak you can see: ice crystals spraying from the left glove until it is sealed
+    const on = !G.shot && S()?.s.integrity < 60 && M()?.state?.running && M().state.idx === 0 && !S().dead; if (!on) { if (jet) { jet.stop?.(); jet = null; } return; }
+    const b = G.player?.bone?.('hand.L'); if (!b) return; b.getWorldPosition(gp); const y = G.player.yaw; gd.set(Math.cos(y) * .9, .35, -Math.sin(y) * .9); jet ??= G.fx?.emitter?.('vent', { pos: gp, dir: gd, rate: .8, scale: .35 }) ?? null; if (jet) { jet.pos?.copy?.(gp); jet.dir?.copy?.(gd); } };
   P.update = dt => {
     for (let i = waits.length - 1; i >= 0; i--) if (waits[i].t <= clock) waits.splice(i, 1)[0].r(); clock += dt || G.time.dt;
-    if (!built) return; if ((t += dt) > .5) { t = 0; P.sync(); if (!P.titleOn && !P.busy && G.time.scale === .12) G.time.scale = 1; }
-    if (dt) landing(dt); const st = M().state; if (st.beacons.some(b => b)) { const ph = G.time.elapsed; for (let i = 0; i < 6; i++) for (const m of items['beacon_' + i]?.lit ?? []) m.emissiveIntensity = (Math.sin(ph * 3.1 - i * .5) > .2 ? 14 : 1.2); }
+    if (dt) gloveJet(); if (!built) return; if ((t += dt) > .5) { t = 0; P.sync(); if (!P.titleOn && !P.busy && G.time.scale === .12) G.time.scale = 1; }
+    if (dt) { landing(dt); if (M().state) { doors(dt); hands(dt); } } const st = M().state; if (st.beacons.some(b => b)) { const ph = G.time.elapsed; for (let i = 0; i < 6; i++) for (const m of items['beacon_' + i]?.lit ?? []) m.emissiveIntensity = (Math.sin(ph * 3.1 - i * .5) > .2 ? 14 : 1.2); }
   };
   return P;
 }

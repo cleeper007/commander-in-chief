@@ -76,7 +76,7 @@ def bake_ao(parts, spp):
         ao = s / k
     return {n: (v[a:b], ao[a:b]) for n, a, b in rng}
 
-def voxel_ao(parts, h=.003):
+def voxel_ao(parts, h=.0042):
     """fast alternative: distance field of every high surface, sampled outward along the normal."""
     from scipy.ndimage import distance_transform_edt
     pts = [(p['hv'] if p['kind'] == 'sdf' else p['hi'].reshape(-1, 3)) for p in parts if p['mat'] != 'visor']; lo = np.min([q.min(0) for q in pts], 0) - .10; hi = np.max([q.max(0) for q in pts], 0) + .10

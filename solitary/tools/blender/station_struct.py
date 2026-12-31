@@ -172,7 +172,7 @@ def drum(sc):
             i.put(plate(rrect(1.3, .44, .06), .045, .012, [rrect(1.16, .3, .04)], .2, lm), GRAPH, mat='solid'); i.glow(plate(rrect(1.18, .32, .04), .022, 0, (), .2, lm, sides=False), '#fff1dc', CH['hab'], 1.)
         else: i.put(plate(rrect(1.38, .52, .03), .03, .008, (), .2, lm, sub(I('vent'), .02, .02, .98, .98)), '#cfccc4', mat='panelI')
         an = a+15; i.put(tube([azi(an, r, cy(r)-.05)[:3, 3] for r in np.linspace(4.5, .85, 10)], .045, 8), '#8f918f', metal=.35, rough=.45)
-    i.put(lathe([(0, 3.80), (4.6, 3.36)], 36), '#141516', rough=.95)
+    i.put(lathe([(r, cy(r)+.06) for r in (0, 1., 2., 3., 3.8, 4.6)], 36), '#3a3a39', rough=.95)
     i.put(lathe([(.0, 3.56), (.5, 3.56), (.56, 3.58), (.62, 3.66), (.95, 3.68), (.97, 3.80)], 36, edge={1}), '#d8d4ca', rough=.5)
     i.glow(lathe([(.66, 3.652), (.90, 3.672)], 36), '#fff1dc', CH['hab'], 1.0)
     for k in range(6): i.at(R('y', k*60), T(0, 3.55, .34)).box(.035, .012, .2, col=GRAPH, b=.003)

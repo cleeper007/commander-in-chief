@@ -9,7 +9,7 @@ W = sys.argv[1] if len(sys.argv) > 1 else '.'
 FNT = '/usr/share/fonts/opentype/inter/InterDisplay-%s.otf'
 c8 = lambda *a: np.array(a, 'f4') / 255
 BONE, CLOTH, GREY = c8(214, 207, 193), c8(203, 194, 176), c8(150, 143, 130)
-GRAPH, RUB, TEAL, TEALC, LIME, METAL, DUST = c8(50, 52, 55), c8(39, 39, 40), c8(18, 92, 97), c8(24, 88, 92), c8(203, 214, 70), c8(152, 150, 146), c8(163, 101, 64)
+GRAPH, RUB, TEAL, TEALC, LIME, METAL, DUST = c8(50, 52, 55), c8(39, 39, 40), c8(18, 92, 97), c8(24, 88, 92), c8(203, 214, 70), c8(152, 150, 146), c8(160, 104, 66)
 
 @njit(fastmath=True, cache=True)
 def _h(i, j, k):
@@ -41,6 +41,12 @@ def _map(fid, P, out):
         elif fid == 3: out[i] = S.sd_bubble(x, y, z)
         elif fid == 4: out[i] = S.boot_plan(x, y)
         elif fid == 5: out[i] = S.hut_shell(x, y, z)
+        elif fid == 7: out[i] = S.boot_strap(x, y, z, 0)
+        elif fid == 8: out[i] = S.boot_strap(x, y, z, 1)
+        elif fid == 9: out[i] = S.boot_toecap(x, y, z)
+        elif fid == 10: out[i] = z - S.boot_lift(y)
+        elif fid == 11: out[i] = S.boot_shell(x, y, z)
+        elif fid == 12: out[i] = S.sd_glove_plate(x, y, z)
         elif fid == 6:                # glove: distance to nearest finger axis end (tip coverage)
             best = 9.
             for f in range(5):
@@ -190,23 +196,25 @@ def soft(parts):
         # gloves
         m = A.part('glove' + sd); P = A.PH[m] * [g, 1, 1]; nz = A.NH[m, 2]; tip = smap(6, P)
         A.col[m] = CLOTH * .97; A.rgh[m] = .9
-        pl = ss(-.10, -.38, nz) * (P[:, 0] > .772); A.paint(m, pl, RUB * 1.12, .74); k = pl > .3; hx = np.sin(P[k, 0] * 2 * np.pi / .0042) * np.sin(P[k, 1] * 2 * np.pi / .0042); A.H[m[k]] += .00035 * hx * pl[k]
-        t = aa(tip - .56, .05); A.paint(m, t, RUB, .62); rr = np.sin(P[:, 0] * 2 * np.pi / .0030); A.H[m] += .0003 * rr * t * (nz < .3)
-        plate = ((P[:, 2] > 1.4625) & (P[:, 0] > .768) & (P[:, 0] < .8585) & (nz > .1)); A.paint(m, plate * 1., GRAPH, .55)
-        cu = aa(np.abs(P[:, 0] - .766) - .0085, .0012); A.paint(m, cu, TEALC, .84); A.paint(m, ((np.abs(P[:, 0] - .766) < .0115) & (P[:, 2] > 1.4835)) * 1., GRAPH, .5)
+        pl = ss(-.10, -.38, nz) * (P[:, 0] > .772); A.paint(m, pl, c8(74, 74, 73), .74); k = pl > .3; hx = np.sin(P[k, 0] * 2 * np.pi / .0042) * np.sin(P[k, 1] * 2 * np.pi / .0042); A.H[m[k]] += .00035 * hx * pl[k]
+        t = aa(tip - .62, .05); A.paint(m, t, c8(56, 56, 56), .62); rr = np.sin(P[:, 0] * 2 * np.pi / .0030); A.H[m] += .0003 * rr * t * (nz < .3)
+        gp = smap(12, P); plate = aa(gp - .0009, .0011); A.paint(m, plate, GRAPH * 1.1, .52); ins = rb(P[:, 0] - .8035, P[:, 1] - .0725, .0215, .0305, .007); A.paint(m, aa(ins, .0011) * (gp < .002) * (nz > .3), GRAPH * .72, .6)
+        cu = aa(np.abs(P[:, 0] - .766) - .0085, .0012); A.paint(m, cu, TEALC, .84); A.paint(m, ((np.abs(P[:, 0] - .766) < .0115) & (np.abs(P[:, 1] - .066) < .0150) & (P[:, 2] > 1.4835)) * 1., GRAPH, .5)
         for x0 in (.756, .7265): A.stitch(m, P[:, 0] - x0, np.arctan2(P[:, 1] - .066, P[:, 2] - 1.4405) * .05)
-        sm = np.abs(P[:, 1] - np.interp(P[:, 0], [.78, .84], [.066, .072])); A.dust[m] += .32 + .42 * (nz < -.1) + .35 * aa(tip - .9, .5)
+        sm = np.abs(P[:, 1] - np.interp(P[:, 0], [.78, .84], [.066, .072])); A.dust[m] += .20 + .22 * (nz < -.1) + .30 * aa(tip - .4, .5)
         sidez = (np.abs(nz) < .25) & (P[:, 0] > .86) & (tip > .7); A.H[m] -= .0004 * np.exp(-((P[:, 2] - 1.4402) / .0009)**2) * sidez; A.col[m] *= (1 - .25 * np.exp(-((P[:, 2] - 1.4402) / .001)**2) * sidez)[:, None]
         # boots
         m = A.part('boot' + sd); P = A.PH[m] * [g, 1, 1]; z = P[:, 2]; y = P[:, 1]; bp = smap(4, P); A.col[m] = CLOTH * .86; A.rgh[m] = .86
-        rand = (z < .0525 + .020 * ss(-.15, -.21, y) + .012 * ss(.06, .1, y)); A.paint(m, rand * 1., RUB * 1.15, .72)
-        st1 = np.abs((y + .040) * .62 + (z - .118) * .78) - .0128; st2 = np.abs(z - .178 - (y - .036) * .10) - .0128
-        for st in (st1, st2):
-            k = (st < 0) & (z > .055); A.paint(m, aa(st, .0012) * (z > .055), GRAPH, .84); A.stitch(m[k], np.abs(st[k] + .0128) - .0100, P[k, 0] * 1.0, GREY)
-        A.paint(m, aa(np.abs(z - .247) - .0142, .0012), TEALC, .84); A.stitch(m, np.abs(z - .247) - .0112, np.arctan2(P[:, 0] - .089, y - .03) * .07, CLOTH); A.stitch(m, z - .222, np.arctan2(P[:, 0] - .089, y - .03) * .07)
-        hs = (np.abs(P[:, 0] - .089) < .012) & (y > .05) & (z > .07) & (z < .23); A.paint(m, hs * 1., GRAPH, .84)
-        to = np.exp(-((y + .118 - .3 * np.abs(P[:, 0] - .089)) / .0011)**2) * (z > .06); A.H[m] -= .0006 * to; A.col[m] *= (1 - .3 * to)[:, None]
-        A.dust[m] += .62 + .65 * ss(.17, .015, z) - .2 * (z > .235)
+        zl = smap(10, P); d0 = smap(11, P); s1, s2, tc = smap(7, P), smap(8, P), smap(9, P); an = np.arctan2(P[:, 0] - .089, y - .03) * .07; up = zl > .058
+        A.paint(m, aa(tc, .0012) * (d0 > .0022), GRAPH * 1.1, .60); hc = np.maximum(.066 - y, z - .118 + .4 * np.abs(P[:, 0] - .089)); A.paint(m, aa(hc, .0012) * (d0 > .0020), GRAPH * 1.1, .60); A.stitch(m, tc - .0045, P[:, 0], CLOTH); A.stitch(m[up], (hc - .0045)[up], (y + z)[up], CLOTH)
+        A.paint(m, aa(zl - .0585, .0012), RUB * 1.25, .70); A.paint(m, aa(np.abs(zl - .0305) - .0108, .0012), c8(138, 132, 120), .72); A.paint(m, aa(zl - .0200, .0012), RUB, .78)
+        A.H[m] += .00035 * np.sin(zl * 2 * np.pi / .0032) * (np.abs(zl - .048) < .0065)
+        for st in (s1, s2):
+            k = (st < 0) & up; A.paint(m, aa(st, .0012) * up, GRAPH, .84); A.stitch(m[k], np.abs(st[k] + .0125) - .0098, an[k], GREY)
+        for (bx_, by_, bz_) in ((.1435, -.022, .1065), (.1625, .026, .204)): r = np.abs(P - [bx_, by_, bz_]); k = (r[:, 0] < .0125) & (r[:, 1] < .0175) & (r[:, 2] < .017) & (d0 > .0046); A.paint(m, k * 1., METAL * .72, .38, .85)
+        A.paint(m, aa(np.abs(z - .245) - .0152, .0012), TEALC, .84); A.stitch(m, np.abs(z - .245) - .0122, an, CLOTH); A.stitch(m, z - .190, an); A.stitch(m, z - .186, an)
+        bel = (z > .118) & (z < .184); A.col[m] = np.where((bel & (d0 < .0022) & (s1 > 0) & (s2 > 0))[:, None], GREY * .95, A.col[m]); side = np.abs(y - .020) - .0011
+        A.dust[m] += .26 + .40 * ss(.15, .03, z) - .12 * (z > .232) - .22 * (zl < .024)
     m = A.part('waist'); A.col[m] = GREY * .92; p = by['waist']; val = np.interp(A.ST[m, 0], np.arange(len(p['s'])), p['s']); al = A.ST[m, 1] / p['hi'].shape[1] * 1.05
     for h in p['hoops']: A.stitch(m, val - h - .0024, al); A.stitch(m, val - h + .0024, al)
     A.dust[m] += .15
@@ -215,6 +223,8 @@ def soft(parts):
     c = np.clip(A.cv, -1.5, 1.5); A.col *= (1 + .035 * c)[:, None]; A.H += .00016 * (A.grain - .5)
     for sd in ('.L', '.R'):          # buckle pieces on pouches/straps
         pass
+    for sd in ('.L', '.R'): m = A.part('shoulder' + sd); A.ao[m] = .52 + .48 * A.ao[m]; m = A.part('sleeve' + sd); A.ao[m] = .12 + .88 * A.ao[m]
+    m = A.part('waist'); A.ao[m] = .30 + .70 * A.ao[m]
     A.finish(); A.write(); return A
 
 # ------------------------------------------------------------------ hard goods
@@ -282,7 +292,7 @@ def hard(parts):
     m = A.part('waistring'); A.col[m] = METAL * .50; A.rgh[m] = .42; A.met[m] = .8; A.dust[m] += .14
     for sd in ('.L', '.R'):
         g = 1 if sd == '.L' else -1
-        for nm, r_, ddust in (('knee', .62, .85), ('shin', .55, .75)):
+        for nm, r_, ddust in (('knee', .62, .48), ('shin', .55, .42)):
             m = A.part(nm + sd); z = P0[m, 2]; A.col[m] = GRAPH * (1.05 if nm == 'shin' else .9); A.rgh[m] = r_; A.dust[m] += ddust
             if nm == 'shin': A.paint(m, aa(np.abs(z - .414) - .0045, e), TEAL, .5)
         for nm in ('bicep', 'thigh', 'wristring', 'scye'):

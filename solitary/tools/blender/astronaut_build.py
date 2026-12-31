@@ -68,6 +68,7 @@ def lathe(name, prof, center, axis, wfn, atlas='hard', seg=48, side='', mat='rin
     X = np.asarray(center) + H[:, None, None] * a + R[:, None, None] * (cs[:, None] * u + sn[:, None] * v)
     N = normals(X, True)
     if ((X - np.asarray(center) - H[:, None, None] * a) * N).sum() < 0: X = X[:, ::-1]
+    if name == 'liner' and normals(X, True)[..., 2].sum() < 0: X = X[:, ::-1]
     # low rows: greedy Douglas-Peucker on the profile
     keep = {0, n - 1}; pr = np.stack([H, R], 1)
     def dp(i, j, tol=.0007):
@@ -92,13 +93,14 @@ CULL = {    # faces that can never be seen (sealed inside neighbouring parts)
     'boot': lambda c, n: (c[:, 2] > .2605) & (n[:, 2] > .8) & (np.hypot(c[:, 0] - .089, c[:, 1] - .027) < .060),
     'glove': lambda c, n: (c[:, 0] < .7115) & (n[:, 0] < -.7),
     'waistring': lambda c, n: S.hut_in(c) < -.008,
-    'belt': lambda c, n: S.belt_in(c) < .003,
+    'belt': lambda c, n: S.belt_in(c) < .0016,
     'helmet': lambda c, n: ((c[:, 2] < 1.594) & (n[:, 2] < -.8)) | (S.bubble_in(c) < .0034),
-    'head': lambda c, n: (c[:, 2] < 1.60),
+    'head': lambda c, n: (c[:, 2] < 1.585),
+    'hliner': lambda c, n: S.bubble_in(c) > -.0032,
 }
 def add_sdf(name, tris, wfn, atlas, side='', mat=None, h=.0013, dens=1., err=None, smooth_e=1.2e-3, charts=2.5):
     import fast_simplification as fs, xatlas, trimesh
-    key = f'{name}{tris}{h}{charts}{smooth_e}v3'; src = open(S.__file__).read(); pth = None
+    key = f'{name}{tris}{h}{charts}{smooth_e}v4'; src = open(S.__file__).read(); pth = None
     import hashlib; hh = hashlib.md5((key + src).encode()).hexdigest()[:12]; pth = f'{CACHE}/sdf_{name}_{hh}.pkl'
     if os.path.exists(pth): r = pickle.load(open(pth, 'rb'))
     else:
@@ -116,7 +118,7 @@ def add_sdf(name, tris, wfn, atlas, side='', mat=None, h=.0013, dens=1., err=Non
         c = v[f].mean(1); nn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-14)
         if name in CULL: f = f[~CULL[name](c, nn)]; u, inv = np.unique(f, return_inverse=True); v = v[u]; f = inv.reshape(-1, 3)
         lv, lf = v.astype('f4'), f.astype('i4')
-        if len(lf) > 90000: lv, lf = fs.simplify(lv, lf, target_count=60000, agg=1)
+        if len(lf) > 260000: lv, lf = fs.simplify(lv, lf, target_count=200000, agg=1)
         lv, lf = blender_decimate(lv, lf, tris)
         tm = trimesh.Trimesh(lv, lf, process=True); tm.update_faces(tm.nondegenerate_faces()); lv, lf = np.asarray(tm.vertices), np.asarray(tm.faces)
         at = xatlas.Atlas(); at.add_mesh(lv.astype('f4'), lf.astype('u4')); co = xatlas.ChartOptions(); co.max_cost = charts; co.max_iterations = 3; po = xatlas.PackOptions(); po.padding = 2; po.resolution = 1024
@@ -143,6 +145,7 @@ def w_elbow(x): return ss(.418, .514, x)
 def w_knee(z): return ss(.605, .462, z)
 def w_hip(P):
     ax = np.abs(P[..., 0]); d = -(P[..., 2] - .900) + .30 * (ax - .10) - .10 * np.clip(-P[..., 1], 0, .1); return ss(-.065, .075, d)
+def caught(s, w, lo, hi): return lo + (hi - lo) * ss(0., w, np.minimum(s - s[0], s[-1] - s))[:, None]
 def noise(shape, cells, rng): return smooth_noise(shape, cells, rng)
 SRC = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'astronaut_cloth.py')).read()
 
@@ -179,8 +182,8 @@ def sleeve(side, seed):
         rng = np.random.default_rng(seed); soft = ss(.53, .57, x) * ss(.716, .66, x) + ss(.36, .375, x) * ss(.41, .39, x)
         exs = (.075 + .045 * soft)[:, None] * (1 + .7 * noise((ns, nt), (5, 4), rng)); ext = (.07 * (1 - .75 * np.clip(H, 0, 1)))[:, None] * (1 + .6 * noise((ns, nt), (5, 4), rng))
         pin = np.zeros((ns, nt), bool)
-        return garment(B, True, exs, ext, pin, .0045, .0125, press=1.4e-6, kb=(.025, .06, .13), seed=seed, posed=posed, its=(600, 300, 130))
-    X = flex(cached('sleeve' + side, SRC + str((r[::30].tolist(), hoops, seed, 2)), go), w, ELB, (0, 0, 1), ang, True)
+        return garment(B, True, exs, ext, pin, .0045, caught(x, .025, .0025, .0125) * np.ones((1, nt)), press=1.4e-6, kb=(.025, .06, .13), seed=seed, posed=posed, its=(600, 300, 130))
+    X = flex(cached('sleeve' + side, SRC + str((r[::30].tolist(), hoops, seed, 3)), go), w, ELB, (0, 0, 1), ang, True)
     X = X.copy(); fin(X, sg)
     xs = np.concatenate([np.linspace(.347, .405, 5), np.linspace(.418, .518, 13), np.linspace(.534, .716, 10)]); rows = np.interp(xs, x, np.arange(ns))
     fa, up = 'DEF-forearm' + side, 'DEF-upper_arm' + side
@@ -252,8 +255,8 @@ def trousers():
         def go():
             rng = np.random.default_rng(seed); s = (1.03 - zs); lowr = ss(.12, .20, s)[:, None]
             exs = (.055 + .05 * lowr) * (1 + .7 * smooth_noise((ns, nt), (6, 5), rng, False)); ext = .055 * (1 + .6 * smooth_noise((ns, nt), (6, 5), rng, False))
-            return garment(Xs, False, exs, ext, np.zeros((ns, nt), bool), .005, .015, press=1.4e-6, kb=(.025, .06, .12), seed=seed, posed=flex(Xs, w, HIP, (1, 0, 0), -ang), its=(600, 300, 130))
-        X = flex(cached('trousers' + side, SRC + str((seed, 4, Xs[::40, ::60].round(4).tolist())), go), w, HIP, (1, 0, 0), -ang, True); X = X.copy(); fin(X, sg)
+            return garment(Xs, False, exs, ext, np.zeros((ns, nt), bool), .005, caught(1.03 - zs, .040, .0025, .015) * np.ones((1, nt)), press=1.4e-6, kb=(.025, .06, .12), seed=seed, posed=flex(Xs, w, HIP, (1, 0, 0), -ang), its=(600, 300, 130))
+        X = flex(cached('trousers' + side, SRC + str((seed, 6, Xs[::40, ::60].round(4).tolist())), go), w, HIP, (1, 0, 0), -ang, True); X = X.copy(); fin(X, sg)
         o = '.R' if side == '.L' else '.L'
         def wt(P, side=side, o=o):
             q = w_hip(P); m = .5 + .5 * ss(0, .045, np.abs(P[:, 0])); m = np.where(P[:, 2] < .835, 1., m); return {'DEF-hips': 1 - q, 'DEF-thigh' + side: q * m, 'DEF-thigh' + o: q * (1 - m)}
@@ -273,9 +276,9 @@ def leg(side, seed):
     w = w_knee(z)[:, None]; ang = math.radians(-34)
     def go():
         rng = np.random.default_rng(seed); low = (ss(.44, .40, z) * ss(.24, .29, z) + ss(.62, .64, z) * ss(.70, .68, z))[:, None]
-        exs = (.075 + .055 * low) * (1 + .7 * noise((ns, nt), (6, 4), rng)); ext = (.065 * (1 - .75 * np.clip(H, 0, 1)))[:, None] * (1 + .6 * noise((ns, nt), (6, 4), rng))
-        return garment(B, True, exs, ext, np.zeros((ns, nt), bool), .005, .0145, press=1.5e-6, kb=(.025, .06, .13), seed=seed, posed=flex(B, w, KNEE, (1, 0, 0), ang), its=(600, 300, 130))
-    X = flex(cached('leg' + side, SRC + str((seed, 5, B[::40, ::60].round(4).tolist())), go), w, KNEE, (1, 0, 0), ang, True).copy(); fin(X, sg)
+        exs = (.075 + .085 * low) * (1 + .7 * noise((ns, nt), (6, 4), rng)); ext = (.065 * (1 - .75 * np.clip(H, 0, 1)))[:, None] * (1 + .6 * noise((ns, nt), (6, 4), rng))
+        return garment(B, True, exs, ext, np.zeros((ns, nt), bool), .005, caught(-z, .030, .0025, .0145) * np.ones((1, nt)), press=1.5e-6, kb=(.025, .06, .13), seed=seed, posed=flex(B, w, KNEE, (1, 0, 0), ang), its=(600, 300, 130))
+    X = flex(cached('leg' + side, SRC + str((seed, 7, B[::40, ::60].round(4).tolist())), go), w, KNEE, (1, 0, 0), ang, True).copy(); fin(X, sg)
     zz = np.concatenate([np.linspace(.703, .625, 6), np.linspace(.605, .455, 17), np.linspace(.435, .235, 11)]); rows = np.interp(-zz, -z, np.arange(ns))
     def wt(P): q = w_knee(P[:, 2]); return {'DEF-thigh' + side: 1 - q, 'DEF-shin' + side: q}
     add_grid('leg', X[:, ::sg], True, rows, np.linspace(0, nt, 31), wt, 'soft', 1., 'cloth', side, extra=dict(garment='leg', s=z.astype('f4'), hoops=hoops))
@@ -324,16 +327,16 @@ if __name__ == '__main__':
     trousers(); waist()
     add_sdf('hut', 3600, T3, 'hard', dens=1.); add_sdf('pack', 7600, T3, 'hard', dens=1.35); add_sdf('antenna', 460, T3, 'hard'); add_sdf('helmet', 4600, T3, 'hard', dens=1.2)
     add_sdf('chest', 2600, T3, 'hard', dens=1.15); add_sdf('waistring', 900, T3, 'hard'); add_sdf('belt', 1500, rigid('DEF-hips'), 'hard'); add_sdf('pouch', 1500, rigid('DEF-hips'), 'soft', h=.0015)
-    add_sdf('wrist', 1000, rigid('DEF-forearm.L'), 'hard', dens=1.2, side='.L'); add_sdf('head', 1500, rigid('DEF-head'), 'none')
+    add_sdf('wrist', 1000, rigid('DEF-forearm.L'), 'hard', dens=1.2, side='.L'); add_sdf('head', 2200, rigid('DEF-head'), 'none', h=.0015); add_sdf('hliner', 500, T3, 'none')
     for sd in ('.L', '.R'):
-        add_sdf('boot', 3000, w_boot, 'soft', sd, h=.0012); add_sdf('glove', 4600, w_glove, 'soft', sd, h=.0009, dens=1.35)
+        add_sdf('boot', 3400, w_boot, 'soft', sd, h=.0012); add_sdf('glove', 4600, w_glove, 'soft', sd, h=.0009, dens=1.35)
         add_sdf('knee', 420, lambda P: {'DEF-thigh.L': np.full(len(P), .5), 'DEF-shin.L': np.full(len(P), .5)}, 'hard', sd); add_sdf('shin', 380, rigid('DEF-shin.L'), 'hard', sd)
         g = 1 if sd == '.L' else -1; hose(sd)
         ua, fa, th = 'DEF-upper_arm' + sd, 'DEF-forearm' + sd, 'DEF-thigh' + sd
         ringp = lambda r, w, t: [(-w, r - .006), (-w, r + t * .55), (-w * .62, r + t * .60), (-w * .55, r + t), (-w * .10, r + t), (-w * .06, r + t * .72), (w * .06, r + t * .72), (w * .10, r + t), (w * .55, r + t), (w * .62, r + t * .60), (w, r + t * .55), (w, r - .006)]
         lathe('bicep', ringp(.0830, .0135, .0080), (g * .348, .066, 1.441), (g, 0, 0), rigid(ua), side=sd, seg=44)
         lathe('wristring', [(-.017, .048), (-.017, .0565), (-.013, .0600), (-.0035, .0600), (-.0025, .0575), (.0005, .0575), (.0015, .0610), (.0105, .0610), (.0125, .0590), (.0125, .046)], (g * .716, .066, 1.441), (g, 0, 0), rigid(fa), side=sd, seg=40)
-        n = np.array([-RT * g, 0, 1]); lathe('thigh', ringp(.0950, .0130, .0080), (g * .0985, -.002, .700), n, rigid(th), side=sd, seg=48, ell=(1.05, .985), up=(0, -1, 0))
+        n = np.array([-RT * g, 0, 1]); lathe('thigh', ringp(.0965, .0130, .0085), (g * .0985, -.002, .700), n, rigid(th), side=sd, seg=48, ell=(1.05, .985), up=(0, -1, 0))
         a = np.array(S.SCYE) * [g, 1, 1]; c = np.array(S.SH) * [g, 1, 1] + a * S.SCYE_OFF
         lathe('scye', [(-.012, .1085), (-.004, .1060), (.001, .1055), (.006, .1075), (.0085, .1125), (.0085, .1205), (.005, .1245), (-.002, .1255), (-.009, .1250), (-.014, .1225)], c, a, T3, side=sd, seg=56)
     nk = np.array([0, -.13, 1.]); lathe('neck', [(-.016, .150), (-.016, .1615), (-.011, .1660), (-.004, .1665), (-.002, .1635), (.001, .1635), (.003, .1665), (.011, .1660), (.015, .1625), (.015, .1500), (.011, .1475)], (0, -.016, 1.584), nk, T3, seg=64)
