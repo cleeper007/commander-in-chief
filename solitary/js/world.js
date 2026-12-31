@@ -351,7 +351,7 @@ export async function createWorld(G) {
   // without the GAME module every item still answers with a plain label, so the station can be tested alone
   const solo = () => !G.missions; const lab = { bed: 'Bunk', console: 'Station console', workbench: 'Workbench', oxygenator: 'Oxygenator', battery: 'Power board', oven: 'Water oven', mast: 'Comms mast', locker: 'Suit locker', water_tank: 'Water tank' };
   for (const [id, y] of [['bed', .2], ['console', .3], ['workbench', .1], ['oxygenator', 0], ['battery', 0], ['locker', 0], ['water_tank', 0]]) add(id, an(id, y), { label: lab[id], enabled: solo, radius: 1.9 });
-  for (const id of ['oven', 'mast']) add(id, an(id).add(new V3(ORIGIN[id][0], gy(ORIGIN[id][0], ORIGIN[id][2]), ORIGIN[id][2])), { label: lab[id], enabled: solo, radius: 2.4 });
+  for (const id of ['oven', 'mast']) add(id, an(id).add(new V3(ORIGIN[id][0], gy(ORIGIN[id][0], ORIGIN[id][2]), ORIGIN[id][2])), { label: lab[id], enabled: solo, radius: 2.9 });
   add('door_outer', new V3(0, 1.7, 7.75), { label: 'Outer door', radius: 2.2 }); add('door_inner', new V3(0, 1.7, 4.4), { label: 'Inner door', radius: 2 });
   for (let i = 0; i < 8; i++) add('panel_' + i, new V3().copy(PANELS[i].sc.p).setY(PANELS[i].sc.p.y + .5), { label: 'Solar panel', enabled: solo, radius: 3, onUse() { if (solo()) W.setState('panel_' + i, W.state['panel_' + i] === 'scattered' ? 'dusty' : 'ok'); } });
   for (let i = 0; i < 3; i++) add('breach_' + i, an('breach_' + i), { label: 'Patch the breach', enabled: () => solo() && W.state['breach_' + i] !== 'patched', radius: 2.4, hold: 2, onUse() { if (solo()) W.setState('breach_' + i, 'patched'); } });
