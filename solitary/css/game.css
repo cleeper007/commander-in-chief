@@ -63,6 +63,7 @@ body.cb{--lime:#ffd84d;--heat:#ff9e3d;--bad:#ffffff;--teal:#79bfff}
 .prompt{position:absolute;left:0;top:0;z-index:2;display:flex;align-items:center;gap:11px;white-space:nowrap;font-size:calc(16px*var(--ts));text-shadow:0 1px 3px rgba(var(--shade),1),0 0 16px rgba(var(--shade),.95);will-change:transform;transition:opacity .15s}
 .prompt.gone{opacity:0}
 .prompt::before{content:"";position:absolute;inset:-22px -40px -22px -26px;background:radial-gradient(ellipse closest-side,rgba(var(--shade),.6),transparent);z-index:-1}
+.prompt .pt{line-height:1.2}.prompt .pt b{font-weight:400}.prompt .pt small{display:block;font-size:13px;color:var(--bone2)}
 .key{position:relative;flex:none;width:36px;height:36px;display:grid;place-items:center;font-size:15px;line-height:1}
 .key svg{position:absolute;inset:0;width:36px;height:36px;transform:rotate(-90deg)}
 .key circle{fill:rgba(var(--shade),.55);stroke:rgba(241,234,220,.55);stroke-width:1.5}

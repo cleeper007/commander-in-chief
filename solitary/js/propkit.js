@@ -29,7 +29,7 @@ async function ready(G) {
 const VERT_PARS = `attribute vec4 kit; varying vec3 vKP; varying vec3 vKN; varying vec4 vKit;`;
 const FRAG_PARS = `
 varying vec3 vKP; varying vec3 vKN; varying vec4 vKit; uniform mat3 normalMatrix;
-uniform highp sampler2DArray kDet; uniform highp sampler2D kPal; uniform float kDust; uniform vec3 kDustCol; uniform float kOwnDust;
+uniform highp sampler2DArray kDet; uniform highp sampler2D kPal; uniform float kDust; uniform vec3 kDustCol; uniform float kOwnDust, kZoom;
 vec3 kObjN; float kDustA; float kMask;
 vec3 kDetail(vec3 p, vec3 n, float layer, out vec3 bump){ // biplanar: the two dominant axes of the object normal
   vec3 a = abs(n); vec3 dx = dFdx(p), dy = dFdy(p); bump = vec3(0.); float w0 = 0.; vec3 acc = vec3(0.);
@@ -42,19 +42,19 @@ vec3 kDetail(vec3 p, vec3 n, float layer, out vec3 bump){ // biplanar: the two d
 const FRAG_SURF = `
   int kI = int(vKit.x + .5);
   vec4 k0 = texelFetch(kPal, ivec2(kI, 0), 0), k1 = texelFetch(kPal, ivec2(kI, 1), 0), k2 = texelFetch(kPal, ivec2(kI, 2), 0), k3 = texelFetch(kPal, ivec2(kI, 3), 0);
-  kObjN = normalize(vKN); vec3 kB; vec3 kD = kDetail(vKP * k1.z, kObjN, k1.y, kB);
+  kObjN = normalize(vKN); vec3 kB; vec3 kD = kDetail(vKP * k1.z * kZoom, kObjN, k1.y, kB);
   #ifdef USE_AOMAP
     vec3 kBake = texture2D(aoMap, vAoMapUv).rgb;
   #else
     vec3 kBake = vec3(1.);
   #endif
-  vec3 kB2; float kGr = kDetail(vKP * 0.9 + 3.7, kObjN, 2., kB2).z; // broad grime noise
+  vec3 kB2; float kGr = kDetail(vKP * 0.9 * kZoom + 3.7, kObjN, 2., kB2).z; // broad grime noise
   vec3 kCol = k0.rgb * (1. + (kD.z - .5) * 2.2 * k2.z) * (1. + (kGr - .5) * .5);
   float kRough = k0.a + (.5 - kD.z) * .35 + (kGr - .5) * .25, kMetal = k1.x;
   // paint rubbed through on edges, broken up by the scratch mask
   kCol *= .90 + .20 * vKit.w; // every part came off a slightly different batch
   float kW = smoothstep(.42, .60, vKit.z * (.62 + (kGr - .5) * 2.4) + (.5 - kD.z) * .8) * smoothstep(.02, .3, vKit.z) * k2.x;
-  kW = max(kW, smoothstep(.30, .16, kD.z) * step(.5, k2.x) * .55);
+  kW = max(kW, smoothstep(.27, .15, kD.z) * smoothstep(.50, .66, kGr) * step(.5, k2.x) * .6);
   kCol = mix(kCol, k3.rgb * (.85 + kD.z * .3), kW); kMetal = mix(kMetal, .92, kW * step(.01, k2.x)); kRough = mix(kRough, .36, kW * .8);
   vec3 kWN = inverseTransformDirection(normalize(normalMatrix * kObjN), viewMatrix);
   #ifdef DOUBLE_SIDED
@@ -72,12 +72,12 @@ const FRAG_SURF = `
   kObjN = normalize(kObjN + (kB - kObjN * dot(kB, kObjN)) * k1.w * kMask);
 `;
 
-function kitMaterial(sh, ao, { ownDust = 1, side = THREE.FrontSide } = {}) {
+function kitMaterial(sh, ao, { ownDust = 1, zoom = 1, side = THREE.FrontSide } = {}) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0, side });
   if (ao) { m.aoMap = ao; m.aoMapIntensity = 1; }
   m.userData.own = { value: ownDust };
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { kDet: { value: sh.arr }, kPal: { value: sh.palTex }, kDust: kitUniforms.kDust, kDustCol: kitUniforms.kDustCol, kOwnDust: m.userData.own });
+    Object.assign(s.uniforms, { kDet: { value: sh.arr }, kPal: { value: sh.palTex }, kDust: kitUniforms.kDust, kDustCol: kitUniforms.kDustCol, kOwnDust: m.userData.own, kZoom: { value: zoom } });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvKP = position; vKN = normal; vKit = kit;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
       .replace('#include <map_fragment>', FRAG_SURF)
@@ -134,12 +134,12 @@ function special(name, sh, cache) {
 const OWN = /^(lamp|brakelamp|screen|beacon_light|engine_glow|led|window)/; // emissive parts get their own material instance per GLB
 
 /** Load a kit GLB. Returns {scene, nodes, setDust(0..1), materials}. */
-export async function loadKit(G, path, { ownDust = 1 } = {}) {
+export async function loadKit(G, path, { ownDust = 1, dynamic = false, zoom = 1 } = {}) {
   const [sh, gltf] = await Promise.all([ready(G), G.assets.gltf(path)]);
   const scene = gltf.scene; scene.updateMatrixWorld(true);
   let ao = null; scene.traverse(o => { if (o.isMesh && o.material.aoMap && !ao) ao = o.material.aoMap; });
   if (ao) { ao.anisotropy = 4; ao.channel = 1; }
-  const kit = kitMaterial(sh, ao, { ownDust }), kit2 = kitMaterial(sh, ao, { ownDust, side: THREE.DoubleSide }), cache = {}, groups = new Map(), rootInv = scene.matrixWorld.clone().invert();
+  const kit = kitMaterial(sh, ao, { ownDust, zoom }), kit2 = kitMaterial(sh, ao, { ownDust, zoom, side: THREE.DoubleSide }), cache = {}, groups = new Map(), rootInv = scene.matrixWorld.clone().invert();
   const own = o => { let p = o.parent; while (p && p !== scene && (!p.name || p.isMesh || /_mesh(_\d+)?$/.test(p.name))) p = p.parent; return p; };
   const dead = [];
   scene.traverse(o => { if (!o.isMesh) return; const ow = own(o); const mat = o.material.name.replace(/\.\d+$/, ''), two = mat.endsWith('_2s'), nm = two ? mat.slice(0, -3) : mat; const key = nm in sh.idx ? (two ? 'kit2' : 'kit') : nm; let g = groups.get(ow); if (!g) groups.set(ow, g = {}); (g[key] ??= []).push({ o, nm }); dead.push(o); });
@@ -153,6 +153,7 @@ export async function loadKit(G, path, { ownDust = 1 } = {}) {
     const mesh = new THREE.Mesh(geo, mat); mesh.name = ow.name + ':' + key; mesh.castShadow = !/decal|glass|screen|lamp|led|glow|window/.test(key); mesh.receiveShadow = !/lamp|led|glow/.test(key); if (key === 'decal') mesh.renderOrder = 1; if (key === 'glass') mesh.renderOrder = 2;
     ow.add(mesh);
   }
+  if (dynamic) for (const m of [kit, kit2, ...Object.values(cache)]) m.defines = { ...m.defines, TAA_DYNAMIC: 1 }; // moves with the player: tell TAA not to smear it
   for (const o of dead) o.removeFromParent();
   for (let i = 0; i < 3; i++) { const e = []; scene.traverse(o => { if (/_mesh(_\d+)?$/.test(o.name) && !o.children.length) e.push(o); }); e.forEach(o => o.removeFromParent()); }
   const nodes = {}; scene.traverse(o => { if (o.name && !o.isMesh) nodes[o.name] = o; });
@@ -182,7 +183,7 @@ function mergeParts(parts, mats, idx, low, rootInv) {
 export async function placeProps(G) {
   const props = G.props = G.props || {}; props.uniforms = kitUniforms; props.placed = {};
   const opt = async (path, o) => { try { return await loadKit(G, path, o); } catch (e) { console.warn('[props] missing', path, e.message); return null; } };
-  const [kit, way] = await Promise.all([opt('models/props_kit.glb'), opt('models/wayfarer.glb', { ownDust: 0.35 })]);
+  const [kit, way] = await Promise.all([opt('models/props_kit.glb'), opt('models/wayfarer.glb', { ownDust: 0.35, zoom: 0.4 })]);
   props.kit = kit; props.wayfarer = way?.scene ?? null; props.wayfarerNodes = way?.nodes ?? {};
   props.names = kit ? kit.scene.children.flatMap(c => c.name ? [c.name] : []) : [];
   props.spawn = name => { const n = kit?.nodes[name]; if (!n) return null; const c = n.clone(true); c.position.set(0, 0, 0); c.nodes = {}; c.traverse(o => { if (o.name && !o.isMesh) c.nodes[o.name] = o; }); return c; };
@@ -194,23 +195,9 @@ export async function placeProps(G) {
     (Array.isArray(pods) ? pods : Object.values(pods)).slice(0, 3).forEach((s, i) => { const o = props.spawn('cargo_pod'); if (!o) return; put(o, s, 0.12); o.name = 'pod_' + i; props.placed['pod_' + i] = o; G.colliders.push({ type: 'cyl', x: s.x, z: s.z, r: 1.35, y0: o.position.y - 1, y1: o.position.y + 3 }); });
     const s = sites.oldRover;
     if (s) try {
-      const g = await G.assets.gltf('models/oldrover.glb'); const o = g.scene; o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; }); dressOldRover(o); put(o, s, 0.0, 0.9); o.name = 'oldrover'; props.placed.oldrover = o;
+      const o = (await loadKit(G, 'models/oldrover.glb', { ownDust: 2.2, zoom: 1 })).scene; put(o, s, 0.03, 0.9); o.name = 'oldrover'; props.placed.oldrover = o;
       G.colliders.push({ type: 'cyl', x: s.x, z: s.z, r: 1.5, y0: o.position.y - 1, y1: o.position.y + 2 });
     } catch (e) { console.warn('[props] oldrover', e.message); }
   }
   return props;
-}
-export function dressOldRover(o) {
-  const seen = new Set(); o.traverse(m => {
-    if (!m.isMesh || seen.has(m.material)) return; seen.add(m.material); const mat = m.material; if (/drift/.test(mat.name)) return;
-    mat.onBeforeCompile = s => {
-      s.uniforms.kDustCol = kitUniforms.kDustCol;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(position, 1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWP; uniform vec3 kDustCol; float kh(vec3 p){ return fract(sin(dot(p, vec3(12.9, 78.2, 37.7))) * 43758.5); } float kn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(kh(i), kh(i + vec3(1, 0, 0)), f.x), mix(kh(i + vec3(0, 1, 0)), kh(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(kh(i + vec3(0, 0, 1)), kh(i + vec3(1, 0, 1)), f.x), mix(kh(i + vec3(0, 1, 1)), kh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`)
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          vec3 kw = inverseTransformDirection(normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), viewMatrix); float kq = kn(vWP * 3.1) * .6 + kn(vWP * 11.) * .3 + kn(vWP * 47.) * .1;
-          float kd = clamp(smoothstep(.0, .75, kw.y + (kq - .5) * .9) * 1.0 + .36 + (kq - .5) * .5, 0., .97); diffuseColor.rgb = mix(diffuseColor.rgb * .8, kDustCol * (.72 + .4 * kq), kd); roughnessFactor = mix(roughnessFactor, .97, kd);`)
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - kd;');
-    }; mat.customProgramCacheKey = () => 'oldrover';
-  });
 }

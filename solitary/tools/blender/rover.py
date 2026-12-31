@@ -63,16 +63,16 @@ def seat(x, drv):
     y = FLOOR; z0 = .34
     # pedestal
     for s in (1, -1):
-        k.tube([(x + .19 * s, y, z0 - .06), (x + .19 * s, y + .37, z0 - .07), (x + .19 * s, y + .385, z0 - .50), (x + .19 * s, y + .80, z0 - .58)], .0145, 'alu', 8, fil=.05); k.strut((x + .19 * s, y, z0 - .50), (x + .19 * s, y + .38, z0 - .46), .0135, 'alu', 8); k.strut((x + .19 * s, y + .02, z0 - .47), (x + .19 * s, y + .34, z0 - .09), .009, 'alu', 6, collar=False)
+        k.tube([(x + .19 * s, y, z0 - .06), (x + .19 * s, y + .323, z0 - .07), (x + .19 * s, y + .338, z0 - .50), (x + .19 * s, y + .80, z0 - .58)], .0145, 'alu', 8, fil=.05); k.strut((x + .19 * s, y, z0 - .50), (x + .19 * s, y + .335, z0 - .46), .0135, 'alu', 8); k.strut((x + .19 * s, y + .02, z0 - .47), (x + .19 * s, y + .30, z0 - .09), .009, 'alu', 6, collar=False)
         for z in (z0 - .06, z0 - .50): k.lathe([(.035, 0), (.035, .006), (.018, .012)], 'alu', 12, T(x + .19 * s, y, z)); 
-    for a, b in ((-.07, .37), (-.50, .385)): k.strut((x - .19, y + b, z0 + a), (x + .19, y + b, z0 + a), .013, 'alu', 8)
+    for a, b in ((-.07, .323), (-.50, .338)): k.strut((x - .19, y + b, z0 + a), (x + .19, y + b, z0 + a), .013, 'alu', 8)
     k.strut((x - .19, y + .79, z0 - .578), (x + .19, y + .79, z0 - .578), .013, 'alu', 8)
     # padded cushion, crowned, with piping and webbing slings under it
     def cush(u, v):
         a, b = u * 2 - 1, v * 2 - 1; e = (1 - abs(a) ** 5) * (1 - abs(b) ** 5); q = .010 * abs(sin(v * pi * 4)) ** .6
-        return (x + a * .185, y + .392 + .050 * e ** .5 + q * e - .012 * (1 - a * a) * (1 - b * b), z0 - .285 + b * .205)
-    k.grid(cush, 10, 20, 'web', ang=70); k.box((.372, .022, .412), (x, y + .386, z0 - .285), 'rubber', .008)
-    for i in range(3): k.strap([(x - .19, y + .372, z0 - .16 - i * .13), (x, y + .36, z0 - .16 - i * .13), (x + .19, y + .372, z0 - .16 - i * .13)], .05, .003, 'web_t' if drv else 'web', side=(0, 0, 1))
+        return (x + a * .185, y + .345 + .045 * e ** .5 + q * e - .012 * (1 - a * a) * (1 - b * b), z0 - .285 + b * .205)
+    k.grid(cush, 10, 20, 'web', ang=70); k.box((.372, .022, .412), (x, y + .339, z0 - .285), 'rubber', .008)
+    for i in range(3): k.strap([(x - .19, y + .325, z0 - .16 - i * .13), (x, y + .313, z0 - .16 - i * .13), (x + .19, y + .325, z0 - .16 - i * .13)], .05, .003, 'web_t' if drv else 'web', side=(0, 0, 1))
     # lumbar pad and pack cradle (the suit's backpack sits above it)
     k.box((.36, .17, .035), (x, y + .53, z0 - .525), 'web', .014, 2, rot=R('X', -9)); k.box((.30, .018, .10), (x, y + .635, z0 - .575), 'plastic', .006)
     for s in (1, -1): k.tube([(x + .14 * s, y + .80, z0 - .58), (x + .15 * s, y + .83, z0 - .66), (x + .15 * s, y + .98, z0 - .72)], .010, 'alu', 6, fil=.04); k.box((.05, .13, .025), (x + .15 * s, y + .97, z0 - .70), 'rubber', .008)
@@ -267,7 +267,7 @@ for x, r in ((-.075, .030), (.075, .030), (0, .018)):
     k.lathe([(r * 1.25, 0), (r * 1.3, .006), (r * 1.3, .03), (r * 1.1, .034), (r * 1.02, .018), (0, .016)], 'graph', 16, T(x, .125, .078) @ R('X', 90), edge=(1,)); k.lathe([(r * 1.02, 0), (r * .7, .006), (0, .009)], 'lens', 14, T(x, .125, .095) @ R('X', 90))
 k.box((.05, .05, .05), (.16, .12, -.01), 'gold', .006); k.decal('cairn', (0, .125, -.0555), (0, 0, -1), .055); k.tube([(-.15, .13, -.02), (-.175, .13, -.02), (-.175, .30, -.02)], .0045, 'steel', 6, fil=.012)
 k.node('whip', pos=(-.55, BY + .24, -1.60)); k.lathe([(.016, 0), (.018, .01), (.014, .05), (.007, .07)], 'rubber', 10); k.tube([(0, .05, 0), (0, .8, -.01), (0, 1.7, -.05)], [.0042, .0032, .002], 'cable', 5); k.add(*[(lambda V: (V, [(0, 1, 2), (3, 5, 4)]))([(0.003, 1.68, -.05), (.003, 1.56, -.045), (.003, 1.60, -.23), (-.003, 1.68, -.05), (-.003, 1.56, -.045), (-.003, 1.60, -.23)])][0], 'lime')
-for n, p in (('seat_driver', (DRV, FLOOR, .34)), ('seat_passenger', (-DRV, FLOOR, .34)), ('exit_left', (1.45, 0, .45)), ('exit_right', (-1.45, 0, .45)), ('cargo_0', (.27, BY + .012, -.84)), ('cargo_1', (-.27, BY + .012, -.84)), ('cargo_2', (.27, BY + .012, -1.37)), ('cargo_3', (-.27, BY + .012, -1.37)), ('cam', (0, 1.45, 0))): k.node(n, pos=p)
+for n, p in (('seat_driver', (DRV, FLOOR, .03)), ('seat_passenger', (-DRV, FLOOR, .03)), ('exit_left', (1.45, 0, .45)), ('exit_right', (-1.45, 0, .45)), ('cargo_0', (.27, BY + .012, -.84)), ('cargo_1', (-.27, BY + .012, -.84)), ('cargo_2', (.27, BY + .012, -1.37)), ('cargo_3', (-.27, BY + .012, -1.37)), ('cam', (0, 1.45, 0))): k.node(n, pos=p)
 
 # ================================================================ running gear (modelled once for front-left, mirrored for the rest)
 def build_arm():  # pivot at origin, knuckle at (KX-ARM_X, RW-ARM_Y, ARM_L)
@@ -287,7 +287,7 @@ def build_arm():  # pivot at origin, knuckle at (KX-ARM_X, RW-ARM_Y, ARM_L)
 def build_knuckle():  # origin on the kingpin at axle height, wheel centre at +x
     w = HX - KX
     k.cyl((0, -.045, 0), (0, .055, 0), .030, 'steel', 14); k.box((.06, .085, .075), (.028, 0, 0), 'graph', .008)
-    k.lathe([(0, 0), (.075, 0), (.098, .008), (.102, .016), (.102, .085), (.095, .092), (.06, .098)], 'graph', 20, T(.045, 0, 0) @ R('Z', -90), edge=(1, 2, 4)); [k.lathe([(.102, 0), (.112, .001), (.112, .005), (.102, .006)], 'alu', 20, T(.064 + i * .011, 0, 0) @ R('Z', -90)) for i in range(6)]
+    k.lathe([(0, 0), (.075, 0), (.098, .008), (.102, .016), (.102, .085), (.095, .092), (.06, .098)], 'graph', 20, T(.045, 0, 0) @ R('Z', -90), edge=(1, 2, 4)); [k.lathe([(.102, 0), (.112, .001), (.112, .005), (.102, .006)], 'alu', 16, T(.066 + i * .016, 0, 0) @ R('Z', -90)) for i in range(4)]
     k.cyl((.12, 0, 0), (w + .02, 0, 0), .045, 'steel', 14)
     for i in range(6): a = tau * i / 6; k.bolt((.0455, sin(a) * .062, cos(a) * .062), (-1, 0, 0), .006)
     # steering arm and actuator
@@ -298,10 +298,10 @@ def build_knuckle():  # origin on the kingpin at axle height, wheel centre at +x
     def fend(off): 
         def f(u, v): a = radians(-62 + 140 * v) * -1; b = u * 2 - 1; r = r0 + off - .030 * abs(b) ** 3.2; return (cx + b * wd, cos(a) * r, sin(a) * r)
         return f
-    k.grid(fend(.003), 8, 18, 'bone', ang=60); k.grid(lambda u, v: fend(-.001)(1 - u, v), 8, 18, 'graph', ang=60)
-    for v in (0, 1): k.tube([fend(.001)(u / 8, v) for u in range(9)], .0045, 'graph', 5)
-    for u in (0, 1): k.tube([fend(.001)(u, v / 18) for v in range(19)], .0045, 'graph', 5)
-    k.grid(lambda u, v: fend(.0045)(.72 + .10 * u, .02 + .96 * v), 1, 18, 'teal', ang=60)
+    k.grid(fend(.003), 6, 14, 'bone', ang=60); k.grid(lambda u, v: fend(-.001)(1 - u, v), 6, 14, 'graph', ang=60)
+    for v in (0, 1): k.tube([fend(.001)(u / 6, v) for u in range(7)], .0045, 'graph', 5)
+    for u in (0, 1): k.tube([fend(.001)(u, v / 14) for v in range(15)], .0045, 'graph', 5)
+    k.grid(lambda u, v: fend(.0045)(.72 + .10 * u, .02 + .96 * v), 1, 14, 'teal', ang=60)
     for v, z in ((.28, .10), (.64, -.12)): p = fend(-.004)(.16, v); k.tube([(.04, .05, z * .4), (.03, .26, z * 1.1), p], .010, 'graph', 6, fil=.06); k.box((.05, .006, .05), fend(-.003)(.18, v), 'alu', .002, rot=R('X', degrees_at(v)))
 def degrees_at(v): return -(-62 + 140 * v)
 def build_wheel():
@@ -309,34 +309,34 @@ def build_wheel():
     def sec(t):  # carcass cross-section: bead -> shoulder -> crown -> shoulder -> bead
         a = (t * 2 - 1); x = W * math.copysign(abs(a) ** .62, a) * (1 - .22 * max(0, abs(a) - .72) / .28); q = max(0, (abs(a) - .30) / .70); return x, .357 - .118 * q ** 1.9
     # woven spring shell and real spring strands on top of it
-    n = 84; k.grid(lambda u, v: (lambda s: (s[0], cos(tau * u) * (s[1] - .004), sin(tau * u) * (s[1] - .004)))(sec(v)), 40, 12, 'mesh', closed_u=False, ang=80, uv=(0, 0, 92, 17))
+    n = 84; k.grid(lambda u, v: (lambda s: (s[0], cos(tau * u) * (s[1] - .004), sin(tau * u) * (s[1] - .004)))(sec(v)), 36, 8, 'mesh', closed_u=False, ang=80, uv=(0, 0, 92, 17))
     for fam in (1, -1):
-        for i in range(30):
-            a0 = tau * i / 30; k.tube([(lambda s, a: (s[0], cos(a) * s[1], sin(a) * s[1]))(sec(j / 9), a0 + fam * (j / 9 - .5) * .62) for j in range(10)], .0036, 'wire', 3, caps=False, ang=80, tint=r.random())
+        for i in range(24):
+            a0 = tau * i / 24; k.tube([(lambda s, a: (s[0], cos(a) * s[1], sin(a) * s[1]))(sec(j / 7), a0 + fam * (j / 7 - .5) * .62) for j in range(8)], .0036, 'wire', 3, caps=False, ang=80, tint=r.random())
     # chevron grousers: titanium cleats riveted through the weave
-    N = 24
+    N = 20
     for i in range(N):
         a0 = tau * (i + .5) / N
         for s in (1, -1):
             pts = []
-            for j in range(5): f = j / 4; x, rr = sec(.5 + s * (.012 + .345 * f)); a = a0 + .135 * f; pts.append((x, rr, a))
+            for j in range(4): f = j / 3; x, rr = sec(.5 + s * (.012 + .345 * f)); a = a0 + .135 * f; pts.append((x, rr, a))
             V, F = [], []
             for j, (x, rr, a) in enumerate(pts):
-                h = .0165 * (1 - .35 * (j / 4) ** 2); hw = .0125 / rr; tw = .0070 / rr
+                h = .0165 * (1 - .35 * (j / 3) ** 2); hw = .0125 / rr; tw = .0070 / rr
                 for da, dr in ((-hw, -.002), (hw, -.002), (tw, h), (-tw, h)): V.append((x, cos(a + da) * (rr + dr), sin(a + da) * (rr + dr)))
-            for j in range(4):
+            for j in range(3):
                 for q in range(4): F.append((j * 4 + q, j * 4 + (q + 1) % 4, j * 4 + 4 + (q + 1) % 4, j * 4 + 4 + q) if s > 0 else (j * 4 + 4 + q, j * 4 + 4 + (q + 1) % 4, j * 4 + (q + 1) % 4, j * 4 + q))
-            F += [(3, 2, 1, 0), (16, 17, 18, 19)] if s > 0 else [(0, 1, 2, 3), (19, 18, 17, 16)]
-            k.add(V, F, 'ti', 40, edge={i2 for i2 in range(16) if i2 % 4 == 2})
+            F += [(3, 2, 1, 0), (12, 13, 14, 15)] if s > 0 else [(0, 1, 2, 3), (15, 14, 13, 12)]
+            k.add(V, F, 'ti', 40, edge={i2 for i2 in range(12) if i2 % 4 == 2})
     X = R('Z', -90)  # lathe axis along +x
     # rim barrel with bead clamps
-    k.lathe([(.205, -.105), (.236, -.112), (.240, -.106), (.240, -.092), (.222, -.086), (.214, -.05), (.214, .05), (.222, .086), (.240, .092), (.240, .106), (.236, .112), (.205, .105), (.200, .06), (.200, -.06), (.205, -.105)], 'alu', 36, X, 35, edge=(1, 9))
+    k.lathe([(.205, -.105), (.236, -.112), (.240, -.106), (.240, -.092), (.222, -.086), (.214, -.05), (.214, .05), (.222, .086), (.240, .092), (.240, .106), (.236, .112), (.205, .105), (.200, .06), (.200, -.06), (.205, -.105)], 'alu', 28, X, 35, edge=(1, 9))
     for s in (1, -1): 
-        for i in range(18): a = tau * i / 18; k.bolt((.110 * s, cos(a) * .222, sin(a) * .222), (s, 0, 0), .0055, washer=False)
-    k.lathe([(.241, .094), (.247, .096), (.247, .104), (.241, .106)], 'teal', 36, X, 40, edge=(1,))
+        for i in range(14): a = tau * i / 14; k.bolt((.110 * s, cos(a) * .222, sin(a) * .222), (s, 0, 0), .0055, washer=False, seg=5)
+    k.lathe([(.241, .094), (.247, .096), (.247, .104), (.241, .106)], 'teal', 28, X, 40, edge=(1,))
     # dished web disc with lightening holes, set outboard
-    hol = [(cos(tau * i / 8) * .142, sin(tau * i / 8) * .142, .033, 12) for i in range(8)] + [(cos(tau * (i + .5) / 8) * .172, sin(tau * (i + .5) / 8) * .172, .012, 8) for i in range(8)]
-    k.plate([(cos(tau * i / 36) * .203, sin(tau * i / 36) * .203) for i in range(36)], .008, 'graph', hol, m=T(.045, 0, 0) @ R('Y', 90), bev=.002)
+    hol = [(cos(tau * i / 8) * .142, sin(tau * i / 8) * .142, .033, 10) for i in range(8)] + [(cos(tau * (i + .5) / 8) * .172, sin(tau * (i + .5) / 8) * .172, .012, 6) for i in range(8)]
+    k.plate([(cos(tau * i / 28) * .203, sin(tau * i / 28) * .203) for i in range(28)], .008, 'graph', hol, m=T(.045, 0, 0) @ R('Y', 90), bev=.002)
     for i in range(8): a = tau * (i + .5) / 8; k.box((.018, .010, .115), (.054, cos(a) * .125, sin(a) * .125), 'graph', .003, rot=R('X', -math.degrees(a) + 90))
     k.lathe([(.085, .045), (.082, .060), (.062, .078), (.058, .092), (.050, .100), (.02, .104), (0, .104)], 'alu', 20, X, 40, edge=(1, 3)); k.lathe([(.034, .1035), (.032, .108), (0, .109)], 'teal', 16, X, 40)
     for i in range(8): a = tau * i / 8; k.bolt((.069, cos(a) * .072, sin(a) * .072), (.8, cos(a) * .6, sin(a) * .6), .0065)

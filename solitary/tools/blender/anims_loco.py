@@ -62,12 +62,12 @@ def sprint():
     swing_arms(c, 38, 62, 29, .42, f0=6, elA=16, bob=10); return dict(name='sprint', c=c, x=meta(c, D, v, a=.1, b=.25, flight=round(T/2-tc, 3)))
 
 def walk_storm():
-    g = walk(v=.82, T=1.36, D=.66, zf=.33, lean=17, base=-.105, arms=10, name='walk_storm'); c = g['c']; p = c.p
+    g = walk(v=.82, T=1.36, D=.66, zf=.33, lean=21, base=-.115, arms=10, name='walk_storm'); c = g['c']; p = c.p
     c['hz'] = c['hz']-.05; c['hrol'] = c['hrol']*1.4+2*np.sin(TAU*(3*p+.1))*.4; c['spit'] = c['spit']+5+1.6*np.sin(TAU*(3*p+.3))+1.0*np.sin(TAU*(5*p)); c['syaw'] = c['syaw']*.7-7; c['srol'] = c['srol']+1.5*np.sin(TAU*(2*p+.7))
     c['npit'] = 17+2*np.sin(TAU*(2*p+.2)); c['nyaw'] = -5+2*np.sin(TAU*(p+.4)); c['headfollow'] = .35
     # left forearm shields the visor; right arm braces wide
-    c['hwL'] = 1; c['hpxL'] = .06+.012*np.sin(TAU*(2*p+.1)); c['hpyL'] = 1.70+.018*np.sin(TAU*(3*p+.2)); c['hpzL'] = .43+.012*np.sin(TAU*(2*p+.5)); c['haxL'] = -18; c.space['L'] = 'chest'; F = c.F
-    c.hu['L'] = np.stack([np.tile([-.92, .30, .15], (F, 1)), np.tile([.15, -.1, 1.], (F, 1))], 1); c['grL'] = .25
+    c['hwL'] = 1; c['hpxL'] = -.03+.012*np.sin(TAU*(2*p+.1)); c['hpyL'] = 1.72+.018*np.sin(TAU*(3*p+.2)); c['hpzL'] = .345+.012*np.sin(TAU*(2*p+.5)); c['haxL'] = 62; c.space['L'] = 'chest'; F = c.F
+    c.hu['L'] = np.stack([np.tile([-.90, .34, .10], (F, 1)), np.tile([.1, .05, 1.], (F, 1))], 1); c['grL'] = .25
     c['abR'] = c['abR']+13; c['elR'] = c['elR']+16; c['grR'] = .55; c['seR'] = c['seR']+5; c['seL'] = 7; c['spL'] = 9
     for S in 'LR': c['fx'+S] = c['fx'+S]+.02
     return g

@@ -83,7 +83,7 @@ class Kit:
                 for x in (a, d, c, b):
                     if x not in f: f.append(x)
                 if len(f) > 2:
-                    if j in edge: E.add(len(F))
+                    if j in edge and math.hypot(prof[j][0] - prof[j + 1][0], prof[j][1] - prof[j + 1][1]) < max(.012, .02 * max(prof[j][0], prof[j + 1][0])): E.add(len(F))  # only narrow lips count as worn edges
                     F.append(tuple(f))
         with k.at(m or Matrix.Identity(4)): k.add(V, F, mat, ang, E, tint=tint)
     def cyl(k, p0, p1, r, mat='alu', seg=12, r1=None, bev=0.0025, caps=True, ang=40, tint=None):

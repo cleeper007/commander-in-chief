@@ -41,7 +41,8 @@ function buildDetail() {
     const c2 = Math.pow(.5 + .5 * Math.sin(f2 * 6.2832), 1.4);
     d[k + 1] = (c * .15 * am - .05) + c2 * .022 * (1 - c * .6);
     const A = plates(u, v, 16), B = plates(u, v, 41);
-    d[k + 2] = (A.id - .5) * .13 + (A.cx * (A.id - .5) + A.cy * (B.id - .5)) * .05 - .07 * (1 - sstep(.0, .10, A.e)) + (B.id - .5) * .035 - .02 * (1 - sstep(0, .1, B.e)) + (N(u * 128, v * 128, 128) - .5) * .012;
+    const we = .06 + .16 * N(u * 31, v * 31, 31);
+    d[k + 2] = (A.id - .45) * .15 + (A.cx * (A.id - .5) + A.cy * (B.id - .5)) * .09 - .085 * (1 - sstep(we * .3, we + .06, A.e)) + (B.id - .5) * .03 * sstep(.35, .6, A.id) - .014 * (1 - sstep(0, .1, B.e)) + (N(u * 128, v * 128, 128) - .5) * .012;
     d[k + 3] = N(u * 5, v * 5, 5) * .5 + N(u * 17, v * 17, 17) * .3 + N(u * 61, v * 61, 61) * .2;
   }
   return d;
@@ -112,9 +113,9 @@ export async function createTerrain(G) {
   }
 
   // ---------------------------------------------------------------- quadtree LOD
-  const R = { low: 5.0, medium: 6.0, high: 7.0, ultra: 9.0 }; let lodR = R[G.quality] ?? 7;
+  const R = { low: 4.6, medium: 5.2, high: 6.0, ultra: 8.0 }; let lodR = R[G.quality] ?? 6;
   const ranges = new Float32Array(16);
-  const setRanges = () => { for (let k = 0; k < 16; k++) ranges[k] = LEAF * GRID * (1 << k) * lodR * (k < 6 ? 1 : 1 + Math.min(1, (k - 5) * .25)); }; setRanges();
+  const setRanges = () => { for (let k = 0; k < 16; k++) ranges[k] = LEAF * GRID * (1 << k) * lodR * (k < 7 ? 1 : 1 + Math.min(.8, (k - 6) * .2)); }; setRanges();
   const instData = new Float32Array(MAXI * 4), instTex = T(instData, INST_W, INST_H, THREE.RGBAFormat, THREE.FloatType);
   const yb = new Map();
   function bounds(lv, ix, iz) { // y range for a node, cached
@@ -128,13 +129,12 @@ export async function createTerrain(G) {
   const pl = new Float64Array(24);
   function vis(x0, y0, z0, x1, y1, z1) { for (let p = 0; p < 24; p += 4) if (pl[p] * (pl[p] > 0 ? x1 : x0) + pl[p + 1] * (pl[p + 1] > 0 ? y1 : y0) + pl[p + 2] * (pl[p + 2] > 0 ? z1 : z0) + pl[p + 3] < 0) return false; return true; }
   let cursor = 0;
-  function walk(lv, ix, iz, maxD) {
+  function walk(lv, ix, iz, minL) {
     const S = LEAF * GRID * (1 << lv), x0 = ix * S, z0 = iz * S;
     if (x0 >= OUTER || z0 >= OUTER || x0 + S <= -OUTER || z0 + S <= -OUTER) return;
     const b = bounds(lv, ix, iz); if (!vis(x0, b[0], z0, x0 + S, b[1], z0 + S)) return;
     const dx = Math.max(x0 - cam.x, 0, cam.x - x0 - S), dz = Math.max(z0 - cam.z, 0, cam.z - z0 - S), d = Math.sqrt(dx * dx + dz * dz + camH * camH);
-    if (d > maxD) return;
-    if (lv > 0 && d < ranges[lv - 1] || S > 8192) { const a = ix * 2, c = iz * 2; walk(lv - 1, a, c, maxD); walk(lv - 1, a + 1, c, maxD); walk(lv - 1, a, c + 1, maxD); walk(lv - 1, a + 1, c + 1, maxD); return; }
+    if (lv > minL && d < ranges[lv - 1] || S > 8192) { const a = ix * 2, c = iz * 2; walk(lv - 1, a, c, minL); walk(lv - 1, a + 1, c, minL); walk(lv - 1, a, c + 1, minL); walk(lv - 1, a + 1, c + 1, minL); return; }
     if (cursor >= MAXI) return;
     const o = cursor++ * 4; instData[o] = x0; instData[o + 1] = z0; instData[o + 2] = S / GRID; instData[o + 3] = lv;
   }
@@ -142,7 +142,9 @@ export async function createTerrain(G) {
   function select(viewCam, shadow) {
     pm.multiplyMatrices(viewCam.projectionMatrix, viewCam.matrixWorldInverse); fr.setFromProjectionMatrix(pm, viewCam.coordinateSystem, viewCam.reversedDepth);
     fr.planes.forEach((p, i) => { pl[i * 4] = p.normal.x; pl[i * 4 + 1] = p.normal.y; pl[i * 4 + 2] = p.normal.z; pl[i * 4 + 3] = p.constant; });
-    const start = cursor; for (const a of [-1, 0]) for (const b of [-1, 0]) walk(15, a, b, shadow ? 1500 : 1e9);
+    // coarse cascades cannot resolve fine triangles, do not pay for them
+    const tex = shadow ? (viewCam.right - viewCam.left) / 2048 : 0, minL = tex > .4 ? Math.min(5, Math.round(Math.log2(tex / 1.2 / LEAF))) : 0;
+    const start = cursor; for (const a of [-1, 0]) for (const b of [-1, 0]) walk(15, a, b, minL);
     return start;
   }
   function begin(camera) { // once per render() call: fix the LOD centre from the main camera
@@ -169,7 +171,7 @@ export async function createTerrain(G) {
   mesh.onBeforeRender = (r, s, c) => { begin(c); flush(select(c, false), mat.surface); T_.stats.nodes = count; T_.stats.tris = count * GRID * GRID * 2; };
   mesh.onBeforeShadow = (r, o, c, sc) => { begin(c); flush(select(sc, true), mat.depth); T_.stats.shadowTris = count * 512; };
   G.scene.add(mesh);
-  G.events.on('quality', q => { lodR = R[q] ?? 7; setRanges(); mat.setQuality?.(q); });
+  G.events.on('quality', q => { lodR = R[q] ?? 6; setRanges(); mat.setQuality?.(q); });
 
   const T_ = {
     mesh, meta, sites, height, normal, slope, surface, baseHeight: base, sand: (x, z) => maskAt(x, z, 1), rockiness: (x, z) => maskAt(x, z, 2), albedo: (x, z) => maskAt(x, z, 0), dust: (x, z) => maskAt(x, z, 3), padFactor: padF,

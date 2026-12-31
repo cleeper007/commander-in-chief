@@ -142,6 +142,7 @@ export async function createMissions(G) {
       { id: 'greet', text: 'Go and say hello', at: () => PAD, done: () => dist(PAD) < 13 || F().burn === 'no' },
     ], end: () => {}, settle: () => { S().beacons = [1, 1, 1, 1, 1, 1]; F().landed = 1; } },
   ];
+  for (const v of PLACES) v.pos = at(v.at);
   M.list = MISSIONS;
   const beaconsHeld = () => inv().total('beacon') + count(S().beacons, b => b);
   const routeIndex = () => { let k = -1; site.route.forEach((p, i) => { if (dist(p) < (i ? 16 : 34)) k = i; }); return k; };

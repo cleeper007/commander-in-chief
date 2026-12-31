@@ -22,7 +22,7 @@ export async function createRover(G) {
   const S = SPEC, root = new THREE.Group(); root.name = 'rover';
   let model = null, nodes = {};
   try {
-    model = await loadKit(G, 'models/rover.glb');
+    model = await loadKit(G, 'models/rover.glb', { dynamic: true });
     model.scene.traverse(o => { if (o.name) nodes[o.name] = o; });
     root.add(model.scene);
   } catch (e) { console.warn('[rover] model missing, using stand-in', e.message); nodes = standIn(root); }
@@ -264,15 +264,16 @@ export async function createRover(G) {
         if (sp < 0.04 && w.length() < 0.04 && !input.y && !api.airborne) { sleepT += dt; if (sleepT > 0.6) { api.asleep = true; v.set(0, 0, 0); w.set(0, 0, 0); p0.copy(p); q0.copy(q); sync(1); } } else sleepT = 0;
         if (api.airborne) wasAir += dt; else { if (wasAir > 0.35) land(-Math.min(0, preV), wasAir); wasAir = 0; }
         contactFx(dt); visuals(dt);
-      } else visuals(dt);
+      } else { visuals(dt); for (const e of plumes) if (e) { e.rate = 0; e.on = false; } }
       power(dt);
     }
     api.speed = v.dot(fw.set(0, 0, 1).applyQuaternion(root.quaternion));
     const night = G.sun ? clamp((0.06 - (G.sun.elevation ?? 0.5)) * 8, 0, 1) : 0, on = api.headlights ? 1 : 0;
-    api.lightLevel = damp(api.lightLevel, on, 12, dt); const day = 1 - night * 0.0;
-    spot.intensity = 260 * api.lightLevel * day; spot.visible = api.lightLevel > 0.01; work.intensity = 1.1 * api.lightLevel * night; work.visible = work.intensity > 0.01;
-    for (const o of lampNodes) glow(o, api.lightLevel * 14); for (const o of brakeNodes) glow(o, (api.driving && input.brake > 0.2 ? 5 : 0.5) * (api.driving || api.lightLevel > 0.1 ? 1 : 0));
-    if (nodes.screen) glow(nodes.screen, api.driving ? 1.0 : 0.12);
+    api.lightLevel = damp(api.lightLevel, on, 12, dt); 
+    spot.intensity = 320 * api.lightLevel; work.intensity = 1.1 * api.lightLevel * night;
+    for (const o of lampNodes) glow(o, api.lightLevel * 14); for (const o of brakeNodes) glow(o, (api.driving && input.brake > 0.2 ? 6 : 0.4) * (api.driving || api.lightLevel > 0.1 ? 1 : 0));
+    if (nodes.screen) glow(nodes.screen, api.driving ? 0.5 : 0.05);
+    if (api.driving) { G.audio?.set?.('roverSpeed', Math.abs(api.speed)); G.audio?.set?.('roverLoad', clamp(Math.abs(input.y) * 0.5 + api.slip * 0.3 + Math.max(0, api.pitch), 0, 1)); if (G.player?.drive) { G.player.drive.steer = api.steer / S.steerMax; G.player.drive.throttle = input.y; } }
     camera(dt); hold.pos.copy(api.pos).addScaledVector(left.set(1, 0, 0).applyQuaternion(root.quaternion), 0.8); hold.pos.y += 0.9;
   };
   function glow(o, k) { o.traverse(m => { if (m.isMesh) for (const a of [].concat(m.material)) if (a.emissive) a.emissiveIntensity = k; }); }
@@ -282,7 +283,7 @@ export async function createRover(G) {
     G.audio?.play?.('land', { pos: api.pos, vol: 0.5 * k, rate: 0.6 }); G.events.emit('roverLand', { t, v: vy });
     for (const wh of wheels) if (wh.contact) G.fx?.burst?.('land', wh.hit.clone(), { scale: 0.8 * k });
   }
-  let dustAcc = 0;
+  let dustAcc = 0; const plumes = [];
   function contactFx(dt) {
     const sp = Math.abs(v.dot(fw.set(0, 0, 1).applyQuaternion(q)));
     for (const wh of wheels) {
@@ -290,15 +291,15 @@ export async function createRover(G) {
       if (!wh.hasLast) { wh.lastHit.copy(wh.hit); wh.hasLast = true; continue; }
       const dx = wh.hit.x - wh.lastHit.x, dz = wh.hit.z - wh.lastHit.z, d = Math.hypot(dx, dz);
       if (d > 0.24) { const s = sp > 0.05 ? 1 / d : 0; if (d < 1.2 && s) G.terrain?.addTrack?.(wh.hit.x, wh.hit.z, dx * s, dz * s, 'wheel'); wh.lastHit.copy(wh.hit); }
-      // dust: thrown by speed and by slip, heavier from trailing wheels
-      wh.dustT += dt * wh.surf.dust * (sp * (wh.ax === 2 ? 1.5 : 0.8) + wh.slip * 4) * clamp(wh.load / 420, 0, 1.6);
-      if (wh.dustT > 2.4 && dustAcc < 14) {
-        wh.dustT = 0; dustAcc++;
-        t0.copy(fw).multiplyScalar(-Math.sign(wh.om || 1) * (0.25 * sp + wh.slip * 0.5)); t0.y = 0.35 + 0.12 * sp + 0.2 * wh.slip;
-        G.fx?.burst?.('dust', wh.hit.clone(), { vel: t0.clone(), scale: clamp(0.35 + sp * 0.09 + wh.slip * 0.15, 0.35, 1.3), source: 'rover' });
-      }
+      // puffs on hard slip and bumps; the steady plume comes from the emitters below
+      wh.dustT += dt * wh.surf.dust * wh.slip * 1.6;
+      if (wh.dustT > 1 && dustAcc < 10) { wh.dustT = 0; dustAcc++; t0.copy(fw).multiplyScalar(-Math.sign(wh.om || 1) * (0.4 + wh.slip * 0.5)); t0.y = 0.5 + 0.2 * wh.slip; G.fx?.burst?.('dust', wh.hit, { vel: t0, scale: clamp(0.3 + wh.slip * 0.15, 0.3, 0.9) }); }
     }
-    dustAcc = Math.max(0, dustAcc - dt * 22);
+    dustAcc = Math.max(0, dustAcc - dt * 12);
+    if (G.fx?.emitter) for (let k = 0; k < 4; k++) {   // front and rear corners
+      const wh = wheels[k < 2 ? k : k + 2], e = plumes[k] ??= G.fx.emitter('wheel', { pos: wh.hit.clone(), rate: 0, scale: k < 2 ? 0.7 : 1 }); if (!e) continue;
+      const rate = wh.contact ? clamp((sp * 0.11 + wh.slip * 0.35) * wh.surf.dust, 0, 1) : 0; e.pos?.copy(wh.hit); e.vel?.copy(v); e.rate = damp(e.rate ?? 0, rate, 10, dt); e.on = e.rate > 0.02;
+    }
     if (api._scrape) { if (api._scrape > 0.8) G.audio?.play?.('impact', { pos: api.pos, vol: clamp(api._scrape / 6, 0.1, 0.8), rate: 0.8 }); api._scrape = 0; }
   }
 
@@ -316,9 +317,9 @@ export async function createRover(G) {
   }
 
   // ---------- chase camera target (controller.js owns the camera, this only says where to look)
-  const camYaw = { v: null };
+  const camYaw = { v: null }; let busy = false;
   function camera(dt) {
-    const c = api.cameraTarget; c.active = api.driving; c.speed01 = clamp(Math.abs(api.speed) / S.vmax, 0, 1);
+    const c = api.cameraTarget; c.active = api.driving || busy; c.speed01 = clamp(Math.abs(api.speed) / S.vmax, 0, 1);
     if (camYaw.v === null) camYaw.v = api.yaw;
     let d = api.yaw - camYaw.v; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw.v += d * (1 - Math.exp(-3.2 * dt));
     c.yaw = camYaw.v; c.pitch = damp(c.pitch, api.pitch * 0.55, 3, dt);
@@ -329,33 +330,52 @@ export async function createRover(G) {
 
   // ---------- getting in and out
   const seat = nodes.seat_driver, exits = [nodes.exit_left, nodes.exit_right].filter(Boolean);
-  let busy = false;
-  const wait = s => new Promise(r => { let t = 0; const off = G.events.on('roverTick', d => { t += d; if (t >= s) { off(); r(); } }); });
-  const playAnim = (name, max) => Promise.race([new Promise(r => { try { G.player.play(name, { onDone: r }); } catch { r(); } }), wait(max)]);
   api.exitPoint = () => {
     const out = V(); let best = null;
     for (const e of exits) { e.getWorldPosition(out); out.y = ground(out.x, out.z); normalAt(out.x, out.z, t1); t2.copy(out); t2.y += 0.5; const blocked = pushOut(t2, 0.35) || G.rocks?.collide?.(t2, 0.35); const cost = (1 - t1.y) * 10 + (blocked ? 5 : 0) + (e === exits[0] ? 0 : 0.6); if (!best || cost < best.cost) best = { cost, pos: out.clone() }; }
     return best?.pos ?? api.pos.clone().add(new THREE.Vector3(1.6, 0, 0));
   };
+  // the player object is a child of the seat anchor, so boarding is a little path in seat space: ground -> step -> sill -> seat
+  const smooth = t => t * t * (3 - 2 * t), PATH = [[1.02, -0.6, 0.42], [0.46, -0.24, 0.40], [0.12, 0, 0.16], [0, 0, 0]].map(a => new THREE.Vector3(...a));
+  const tween = (secs, fn) => new Promise(r => { let t = 0; fn(0); const off = G.events.on('roverTick', d => { t = Math.min(1, t + d / secs); fn(t); if (t >= 1) { off(); r(); } }); });
+  const along = (pts, t, out) => { const n = pts.length - 1, f = Math.min(n - 1e-6, t * n), i = f | 0, k = smooth(f - i); out.lerpVectors(pts[i], pts[i + 1], k); out.y += Math.sin(k * Math.PI) * 0.09 * (i < 2 ? 1 : 0); return out; };
+  const nearSide = pos => { root.updateMatrixWorld(true); return root.worldToLocal(t0.copy(pos)).x >= 0 ? 1 : -1; };
+  const sidePath = side => side > 0 ? PATH : [new THREE.Vector3(-1.74, -0.6, 0.42), new THREE.Vector3(-1.18, -0.24, 0.40), new THREE.Vector3(-0.62, 0, 0.30), PATH[3]];
   api.enter = async () => {
     if (api.driving || busy || !api.enabled) return false; busy = true; hold.busy = true;
     try {
-      G.events.emit('roverEnterStart');
-      if (G.player) { const wasEnabled = G.player.enabled; G.player.enabled = false; G.player.seat?.(seat); await playAnim('sit_enter', 1.6); G.player.enabled = wasEnabled ?? true; G.player.play?.('drive', { loop: true }); }
-      api.driving = true; api.asleep = false; camYaw.v = api.yaw; if ((G.sun?.elevation ?? 1) < 0.08) api.headlights = true;
-      G.audio?.loop?.('rover', true); G.events.emit('roverEnter', api);
+      const P = G.player; G.events.emit('roverEnterStart', api);
+      if (P?.seat && seat) {
+        const pts = sidePath(nearSide(P.pos)), yaw0 = Math.atan2(Math.sin((P.yaw || 0) - api.yaw), Math.cos((P.yaw || 0) - api.yaw)), first = seat.worldToLocal(P.pos.clone()); if (first.length() < 3) pts[0] = first; else pts[0] = pts[0].clone();
+        P.seat(seat); api.cameraTarget.active = true; const o = P.object; let sat = false; P.play('mount', { speed: 1.1, fadeIn: 0.12, lock: true });
+await tween(1.95, t => { // 'mount' is two high steps (1.1 s): ground -> step -> sill, then turn and sit
+          const k = t < 0.56 ? t / 0.56 * 2 / 3 : 2 / 3 + (t - 0.56) / 0.44 / 3; if (t > 0.54 && !sat) { sat = true; P.play('sit_enter', { start: 0.25, speed: 1.5, fadeIn: 0.3, lock: true }); }
+          along(pts, k, o.position); o.rotation.set(0, yaw0 * (1 - smooth(clamp((t - 0.3) / 0.45, 0, 1))), 0);
+        });
+        o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); P.play('drive', { loop: true, fadeIn: 0.35, lock: true });
+      }
+      api.driving = true; api.asleep = false; camYaw.v = api.yaw; if ((G.sun?.elevation ?? 1) < 0.05) api.headlights = true;
+      G.audio?.play?.('rover_start', { pos: api.pos }); G.audio?.loop?.('rover', true); G.events.emit('roverEnter', api);
     } finally { busy = false; hold.busy = false; }
     return true;
   };
   api.exit = async () => {
     if (!api.driving || busy || Math.abs(api.speed) > 1.2) return false; busy = true; hold.busy = true;
     try {
-      api.driving = false; G.audio?.loop?.('rover', false);
-      if (G.player) { await playAnim('sit_exit', 1.4); G.player.stop?.(); G.player.seat?.(null); const e = api.exitPoint(); G.player.teleport?.(e.x, e.y, e.z, api.yaw + Math.PI / 2); G.player.enabled = true; }
-      G.events.emit('roverExit', api);
+      api.driving = false; G.audio?.loop?.('rover', false); G.audio?.play?.('rover_stop', { pos: api.pos });
+      const P = G.player;
+      if (P?.seat && P.seated) {
+        const e = api.exitPoint(), end = seat.worldToLocal(e.clone()), pts = [...sidePath(end.x > -0.36 ? 1 : -1)].reverse(); pts[3] = end; const yaw1 = end.x > -0.36 ? Math.PI / 2 : -Math.PI / 2, o = P.object;
+        P.play('sit_exit', { speed: 1.3, fadeIn: 0.2, lock: true });
+        await tween(1.35, t => { along(pts, t, o.position); o.rotation.set(0, yaw1 * smooth(t), 0); });
+        P.seat(null); P.teleport?.(e.x, null, e.z, api.yaw + yaw1); P.enabled = true;
+      }
+      api.cameraTarget.active = false; G.events.emit('roverExit', api);
     } finally { busy = false; hold.busy = false; }
     return true;
   };
+  for (const k of ['key:rover', 'key:interact']) G.events.on(k, () => { if (api.driving) api.exit(); });
+  G.events.on('key:lamps', () => { if (api.driving) api.toggleLights(); });
   api.toggleLights = on => { api.headlights = on ?? !api.headlights; G.audio?.play?.('click', { pos: api.pos }); };
   const hold = { id: 'rover', pos: V(), radius: 2.3, label: 'Drive the Mule', hold: 0, anim: null, busy: false, enabled: () => api.enabled && !api.driving && !hold.busy, onUse: () => api.enter() };
   G.interactables.push(hold); api.interactable = hold;
@@ -371,7 +391,7 @@ export async function createRover(G) {
   const park = G.params?.get('rover')?.split(',').map(Number);
   api.place(park?.[0] || 14, park?.[1] ?? 16, park?.[2] || 0);
   await placeProps(G).catch(e => console.warn('[props]', e));
-  G.events.on('ready', () => { if (G.params?.has('drive')) { api.enter(); } });
+  G.events.on('ready', () => { if (G.params?.has('drive')) { if (G.params.get('drive') !== 'walk' && G.player?.seat && seat) { G.player.seat(seat); api.driving = true; } else api.enter(); } });
   return api;
 }
 

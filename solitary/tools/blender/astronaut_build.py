@@ -27,8 +27,19 @@ def add_grid(name, X, per, rows, cols, weights, atlas, dens=1., mat='cloth', sid
     c = X.reshape(-1, 3).mean(0)
     rows = np.asarray(rows, float); cols = np.asarray(cols, float)          # cols includes the closing column (== nt) when periodic
     ri = np.clip(np.round(rows).astype(int), 0, ns - 1); ci = np.round(cols).astype(int) % nt if per else np.clip(np.round(cols).astype(int), 0, nt - 1)
-    src = X if lowX is None else lowX
-    P = src[ri][:, ci]; Nl = normals(src, per)[ri][:, ci]
+    if lowX is None and kind == 'grid':
+        from scipy.ndimage import gaussian_filter1d
+        src = gaussian_filter1d(X, max(ns / a_ * .30, .1) if (a_ := len(rows)) else 0, axis=0, mode='nearest'); src = gaussian_filter1d(src, nt / len(cols) * .30, axis=1, mode='wrap' if per else 'nearest')
+        src[0], src[-1] = X[0], X[-1]
+        if not per: src[:, 0], src[:, -1] = X[:, 0], X[:, -1]
+    else: src = X if lowX is None else lowX
+    P = src[ri][:, ci]; Nl = normals(P[:, :-1], True) if per else normals(P, False)
+    if per: Nl = np.concatenate([Nl, Nl[:, :1]], 1)
+    if kind == 'ring': Nl = normals(src, per)[ri][:, ci]
+    if name == 'trousers':
+        for j in (0, -1):
+            m = np.abs(P[:, j, 0]) < 1e-3; Nl[m, j, 0] = 0
+        lo = ~(np.abs(P[:, 0, 0]) < 1e-3); q = Nl[lo, 0] + Nl[lo, -1]; Nl[lo, 0] = q; Nl[lo, -1] = q; Nl /= np.maximum(np.linalg.norm(Nl, axis=2, keepdims=True), 1e-9)
     a, b = len(rows), len(cols); i = np.arange(a * b).reshape(a, b)
     q = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4)
     # triangulate along the shorter diagonal
@@ -68,6 +79,13 @@ def lathe(name, prof, center, axis, wfn, atlas='hard', seg=48, side='', mat='rin
 
 def rigid(b): return lambda P: {b: np.ones(len(P))}
 
+def blender_decimate(v, f, tris):
+    import bpy
+    me = bpy.data.meshes.new('d'); me.from_pydata(v.tolist(), [], f.tolist()); o = bpy.data.objects.new('d', me); bpy.context.collection.objects.link(o)
+    m = o.modifiers.new('d', 'DECIMATE'); m.ratio = tris / len(f); m.use_collapse_triangulate = True
+    e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); e.calc_loop_triangles()
+    nv = np.zeros(len(e.vertices) * 3, 'f4'); e.vertices.foreach_get('co', nv); nf = np.zeros(len(e.loop_triangles) * 3, 'i4'); e.loop_triangles.foreach_get('vertices', nf)
+    bpy.data.objects.remove(o); return nv.reshape(-1, 3), nf.reshape(-1, 3)
 CULL = {    # faces that can never be seen (sealed inside neighbouring parts)
     'hut': lambda c, n: ((c[:, 2] > 1.55) & (n[:, 2] > .8) & (np.hypot(c[:, 0], c[:, 1] + .016) < .140)) | ((c[:, 2] < 1.143) & (n[:, 2] < -.7)) | (np.hypot(np.abs(c[:, 0]) - S.SH[0], np.hypot(c[:, 1] - S.SH[1], c[:, 2] - S.SH[2])) < .1168) & (((np.abs(c[:, 0]) - S.SH[0]) * S.SCYE[0] + (c[:, 1] - S.SH[1]) * S.SCYE[1] + (c[:, 2] - S.SH[2]) * S.SCYE[2]) < -.012) & (np.abs(c[:, 0]) < .2),
     'pack': lambda c, n: (c[:, 1] < .142) & (n[:, 1] < -.7) & (np.abs(c[:, 0]) < .165),
@@ -75,12 +93,12 @@ CULL = {    # faces that can never be seen (sealed inside neighbouring parts)
     'glove': lambda c, n: (c[:, 0] < .7115) & (n[:, 0] < -.7),
     'waistring': lambda c, n: S.hut_in(c) < -.008,
     'belt': lambda c, n: S.belt_in(c) < .003,
-    'helmet': lambda c, n: (c[:, 2] < 1.594) & (n[:, 2] < -.8),
+    'helmet': lambda c, n: ((c[:, 2] < 1.594) & (n[:, 2] < -.8)) | (S.bubble_in(c) < .0034),
     'head': lambda c, n: (c[:, 2] < 1.60),
 }
 def add_sdf(name, tris, wfn, atlas, side='', mat=None, h=.0013, dens=1., err=None, smooth_e=1.2e-3, charts=2.5):
     import fast_simplification as fs, xatlas, trimesh
-    key = f'{name}{tris}{h}{charts}{smooth_e}'; src = open(S.__file__).read(); pth = None
+    key = f'{name}{tris}{h}{charts}{smooth_e}v3'; src = open(S.__file__).read(); pth = None
     import hashlib; hh = hashlib.md5((key + src).encode()).hexdigest()[:12]; pth = f'{CACHE}/sdf_{name}_{hh}.pkl'
     if os.path.exists(pth): r = pickle.load(open(pth, 'rb'))
     else:
@@ -98,8 +116,8 @@ def add_sdf(name, tris, wfn, atlas, side='', mat=None, h=.0013, dens=1., err=Non
         c = v[f].mean(1); nn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-14)
         if name in CULL: f = f[~CULL[name](c, nn)]; u, inv = np.unique(f, return_inverse=True); v = v[u]; f = inv.reshape(-1, 3)
         lv, lf = v.astype('f4'), f.astype('i4')
-        for agg in (3, 4, 5, 6, 7, 8, 9, 10):
-            if len(lf) > tris * 1.02: lv, lf = fs.simplify(lv, lf, target_count=tris, agg=agg)
+        if len(lf) > 90000: lv, lf = fs.simplify(lv, lf, target_count=60000, agg=1)
+        lv, lf = blender_decimate(lv, lf, tris)
         tm = trimesh.Trimesh(lv, lf, process=True); tm.update_faces(tm.nondegenerate_faces()); lv, lf = np.asarray(tm.vertices), np.asarray(tm.faces)
         at = xatlas.Atlas(); at.add_mesh(lv.astype('f4'), lf.astype('u4')); co = xatlas.ChartOptions(); co.max_cost = charts; co.max_iterations = 3; po = xatlas.PackOptions(); po.padding = 2; po.resolution = 1024
         at.generate(co, po); vm, idx, uv = at[0]
@@ -313,9 +331,9 @@ if __name__ == '__main__':
         g = 1 if sd == '.L' else -1; hose(sd)
         ua, fa, th = 'DEF-upper_arm' + sd, 'DEF-forearm' + sd, 'DEF-thigh' + sd
         ringp = lambda r, w, t: [(-w, r - .006), (-w, r + t * .55), (-w * .62, r + t * .60), (-w * .55, r + t), (-w * .10, r + t), (-w * .06, r + t * .72), (w * .06, r + t * .72), (w * .10, r + t), (w * .55, r + t), (w * .62, r + t * .60), (w, r + t * .55), (w, r - .006)]
-        lathe('bicep', ringp(.0790, .0135, .0075), (g * .348, .066, 1.441), (g, 0, 0), rigid(ua), side=sd, seg=44)
+        lathe('bicep', ringp(.0830, .0135, .0080), (g * .348, .066, 1.441), (g, 0, 0), rigid(ua), side=sd, seg=44)
         lathe('wristring', [(-.017, .048), (-.017, .0565), (-.013, .0600), (-.0035, .0600), (-.0025, .0575), (.0005, .0575), (.0015, .0610), (.0105, .0610), (.0125, .0590), (.0125, .046)], (g * .716, .066, 1.441), (g, 0, 0), rigid(fa), side=sd, seg=40)
-        n = np.array([-RT * g, 0, 1]); lathe('thigh', ringp(.0895, .0125, .0075), (g * .0985, -.002, .700), n, rigid(th), side=sd, seg=48, ell=(1.075, .985) if False else (1.07, 1.0), up=(0, -1, 0))
+        n = np.array([-RT * g, 0, 1]); lathe('thigh', ringp(.0950, .0130, .0080), (g * .0985, -.002, .700), n, rigid(th), side=sd, seg=48, ell=(1.05, .985), up=(0, -1, 0))
         a = np.array(S.SCYE) * [g, 1, 1]; c = np.array(S.SH) * [g, 1, 1] + a * S.SCYE_OFF
         lathe('scye', [(-.012, .1085), (-.004, .1060), (.001, .1055), (.006, .1075), (.0085, .1125), (.0085, .1205), (.005, .1245), (-.002, .1255), (-.009, .1250), (-.014, .1225)], c, a, T3, side=sd, seg=56)
     nk = np.array([0, -.13, 1.]); lathe('neck', [(-.016, .150), (-.016, .1615), (-.011, .1660), (-.004, .1665), (-.002, .1635), (.001, .1635), (.003, .1665), (.011, .1660), (.015, .1625), (.015, .1500), (.011, .1475)], (0, -.016, 1.584), nk, T3, seg=64)

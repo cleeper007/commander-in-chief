@@ -337,7 +337,7 @@ def workshop(sc):
     e, i = K(sc, 'ext_main'), K(sc, 'int_ws'); X0, X1, Z = -12., -6., 2.2; H = 2.5; cx = -9
     wn_s = rrect(1.0, .6, .16, 0, 1.55, 6); wn_w = rrect(1.3, .6, .16, 0, 1.55, 6)
     # interior walls: list of (frame, width, window)
-    walls = [(T(cx, FL, -Z), 6., None), (T(cx, FL, Z) @ R('y', 180), 6., (wn_s, -.1)), (T(X0, FL, 0) @ R('y', 90), 4.4, (wn_w, 0)), (T(X1, FL, 0) @ R('y', -90), 4.4, 'door')]
+    walls = [(T(cx, FL, -Z), 6., None), (T(cx, FL, Z) @ R('y', 180), 6., (wn_s, -.45)), (T(X0, FL, 0) @ R('y', 90), 4.4, (wn_w, 0)), (T(X1, FL, 0) @ R('y', -90), 4.4, 'door')]
     for m, W, wn in walls:
         q = i.at(m); n = 5 if W > 5 else 4; pw = W/n
         dhole = rrect(1.94, 2.28, .32, 0, 1.14, 6)
@@ -374,7 +374,7 @@ def workshop(sc):
         for z in (-1.75, 1.8): i.put(lathe([(.093, -.02), (.1, -.015), (.1, .015), (.093, .02)], 14).x(T(x, FL+2.28, z), R('z', 90)), GRAPH)
     for n, c in enumerate((RUB, TEAL, '#a8571f')): i.put(tube(smooth_path([(-11.9, FL+2.42, -.2+.05*n), (-10, FL+2.36, -.16+.05*n), (-8, FL+2.41, -.2+.05*n), (-6.1, FL+2.38, -.1+.05*n)], .3), .013, 6), c, pat=.5)
     # ---------- exterior box
-    sides = [(T(cx, 0, Z+.25), 6.3, (wn_s, .1)), (T(cx, 0, -Z-.25) @ R('y', 180), 6.3, None), (T(X0-.25, 0, 0) @ R('y', -90), 4.7, (wn_w, 0)), (T(X1+.12, 0, 0) @ R('y', 90), 4.7, 'door')]
+    sides = [(T(cx, 0, Z+.25), 6.3, (wn_s, .45)), (T(cx, 0, -Z-.25) @ R('y', 180), 6.3, None), (T(X0-.25, 0, 0) @ R('y', -90), 4.7, (wn_w, 0)), (T(X1+.12, 0, 0) @ R('y', 90), 4.7, 'door')]
     for m, W, wn in sides:
         q = e.at(m); n = 3 if W > 5 else 2; pw = W/n; 
         wl = wn[0]+np.array([wn[1], FL]) if isinstance(wn, tuple) else None
@@ -405,7 +405,7 @@ def workshop(sc):
     for n in range(5): q.box(.62, .012, .02, 0, .725, -.24+n*.12, col=ALU, metal=.7, b=.002)
     e.tube([(-9.6, 3.45, -.9), (-8.9, 3.45, -.9), (-8.9, 3.45, .4), (-8.35, 3.45, .4)], .035, ALU, metal=.7, rough=.4); e.tube([(-9.6, 3.40, -.1), (-9.2, 3.40, -.1), (-9.2, 3.36, 2.52), (-9.2, .3, 2.52), (-9.2, .08, 3.4)], .03, RUB, pat=.5)
     q = e.at(T(cx, 0, Z+.25)); q.box(.9, 1.1, .34, 2.2, 1.35, .2, col='#c9c1b2', b=.02); q.plate(.8, 1.0, 2.2, 1.35, .37, .012, .02, col='#cfc8ba', mat='panelE', uvr=sub(X('equipB'), 0, 0, .6, 1)); q.decal('cairn', 1.5, .367, -1.95, 2.55, .052); q.decal('n02', .36, .36, -.75, 2.5, .052)
-    q.decal('scorchA', .7, .7, -1.2, 1.7, .053); q.decal('punct2', .15, .15, -1.2, 1.7, .055)
+    
     q = e.at(T(cx, 0, -Z-.25), R('y', 180)); q.box(1.4, 1.2, .3, -1.6, 1.4, .18, col=GRAPH, b=.02); q.plate(1.28, 1.08, -1.6, 1.4, .33, .012, .02, col='#8f9294', mat='panelE', uvr=X('equipA')); q.decal('emblem', .7, .7, 1.4, 2.25, .052)
     for n in range(3): q.tube([(-1.1+.12*n, .85, .15), (-1.1+.12*n, .1, .2), (-1.1+.2*n, .05, 1.4)], .028, [RUB, '#a8571f', RUB][n], pat=.5)
 
@@ -451,18 +451,30 @@ def greenhouse(sc):
     # air sock along the ridge
     p = [(x, yc+2.36+.02*math.sin(x*3), 0) for x in np.arange(x0+.1, x1-.1, .25)]; i.put(tube(p, .16, 14), '#cfcabd', mat='fabric', rough=.9, chart=False)
     for x in np.arange(x0+.75, x1, 1.5): i.put(lathe([(.168, -.02), (.176, -.012), (.176, .012), (.168, .02)], 16).x(T(x, yc+2.36, 0), R('z', 90)), TEAL); i.cable((x, yc+2.52, 0), (x, yc+2.74, 0), 0, .004)
-    # breaches: position on membrane (x, angle deg, radius)
-    sc.meta['breach'] = br = [(9.3, 38, .34), (13.35, -48, .46), (16.4, 22, .30)]
-    for k, (bx, a, r) in enumerate(br):
-        def bm(x, y, d, bx=bx, a=a): an = np.radians(a)+y/Rg; rr = Rg+.075+d; return np.c_[bx+x, yc+rr*np.cos(an), rr*np.sin(an)]
-        g = f'breach_{k}_patched'; sc.pivot[g] = (0, 0, 0); q = K(sc, g); s = r*2.7
-        q.put(plate(rrect(s, s, .06), .014, .006, (), .12, bm, back=False), '#0f6a70', mat='fabricE', rough=.9, chart=False)
-        q.put(ring(subdiv(rrect(s, s, .06), .12), [(.03, .0), (.03, .012), (-.05, .02), (-.05, .008)], bm), '#c9c8bf', rough=.5, pat=.5)
-        q.put(plate(rrect(s, s, .06), .004, 0, (), .12, lambda x, y, d: bm(x, y, -.105-d), sides=False), '#0f6a70', mat='fabricE', rough=.9, chart=False)
-        g = f'breach_{k}_open'; sc.pivot[g] = (0, 0, 0); q = K(sc, g); rng = np.random.default_rng(40+k)
-        for f in range(7):  # torn flaps curling outward
-            t0 = TAU*f/7+rng.uniform(-.2, .2); ln = r*rng.uniform(.5, .95); wd = r*rng.uniform(.5, .8); pts = []; nx_, ny_ = 4, 3
-            for u in range(nx_+1):
-                for v in range(ny_+1): w_ = (v/ny_-.5)*wd*(1-u/nx_*.8); rad = r*1.05-ln*(u/nx_)*.55; hgt = .10*(u/nx_)**1.5*(2+f % 3)+.01; pts.append((rad*math.cos(t0)-w_*math.sin(t0), rad*math.sin(t0)+w_*math.cos(t0), hgt))
-            pts = np.array(pts); P = bm(pts[:, 0], pts[:, 1], pts[:, 2]); F = [t for u in range(nx_) for v in range(ny_) for o in [u*(ny_+1)+v] for t in ((o, o+1, o+ny_+2), (o, o+ny_+2, o+ny_+1))]; N = np.tile(unit(bm(0, 0, 1)-bm(0, 0, 0)), (len(P), 1)); q.put(Part(P, N, F), '#c4bcab', mat='fabricE', rough=.9, chart=False)
-        m = bm(np.array([0.]), np.array([0.]), np.array([0.]))[0]; e.sc.anchors[f'anchor_breach_{k}'] = dict(p=[float(m[0]), float(m[1]), float(m[2])], yaw=float(math.atan2(math.sin(math.radians(a)), 1e-9)))
+    # breach_1: a torn seam in the membrane. x, angle deg, half length along x, half width along the arc
+    bx, a, rx, ra = 13.35, -50, .30, .075; sc.meta['tear'] = [bx, math.radians(a), rx, ra/Rg]
+    def bm(x, y, d): an = math.radians(a)+np.asarray(y)/Rg; rr = Rg+.075+d; return np.c_[bx+x, yc+rr*np.cos(an), rr*np.sin(an)]
+    sc.pivot['breach_1_patched'] = (0, 0, 0); q = K(sc, 'breach_1_patched'); sw, sh = .96, .46
+    for off, sg in ((0, 1), (-.115, -1)):
+        f = (lambda x, y, d: bm(x, y, d)) if sg > 0 else (lambda x, y, d: bm(x, y, off-d))
+        q.put(plate(rrect(sw, sh, .06), .008, .003, (), .12, f, sides=False), '#0f6a70', mat='fabricE', rough=.9, chart=False)
+        for t in ((0, sh/2, sw+.1, .07), (0, -sh/2, sw+.1, .07), (sw/2, 0, .07, sh+.1), (-sw/2, 0, .07, sh+.1)): q.put(plate(rrect(t[2], t[3], .01, t[0], t[1]), .011, .002, (), .12, f, sides=False), '#cfcdc2', rough=.45, pat=.5)
+    sc.pivot['breach_1_open'] = (0, 0, 0); q = K(sc, 'breach_1_open'); rng = np.random.default_rng(41)
+    for f in range(14):   # fluttering torn edge
+        t0 = TAU*f/14; ex, ey = rx*math.cos(t0), ra*1.25*math.sin(t0); wd = rng.uniform(.07, .13); ln = rng.uniform(.03, .09); pts = []; s_ = np.sign(math.sin(t0) or 1)
+        for u in range(4):
+            for v in range(3): pts.append((ex+(v/2-.5)*wd*(1-.25*u/3), ey+s_*(.01-ln*u/3*.5), .004+ln*(u/3)**1.4*(1.1+.5*(f % 3))))
+        pts = np.array(pts); P = bm(pts[:, 0], pts[:, 1], pts[:, 2]); F = [t for u in range(3) for v in range(2) for o in [u*3+v] for t in ((o, o+1, o+4), (o, o+4, o+3))]; N = np.tile(unit(bm(0, 0, 1)-bm(0, 0, 0)), (len(P), 1)); q.put(Part(P, N, F), '#d6cfbf', mat='fabricE', rough=.9, chart=False)
+    m = bm(np.array([0.]), np.array([0.]), np.array([-.15]))[0]; sc.anchors['anchor_breach_1'] = dict(p=[float(v) for v in m], yaw=0.)
+
+def wallbreach(sc, n, m_in, m_out):
+    """meteoroid hole through a rigid wall: petals inside, scorch, patch plate. frames face the viewer on each side"""
+    rng = np.random.default_rng(60+n); g = f'breach_{n}_open'; sc.pivot[g] = (0, 0, 0); q = K(sc, g).at(m_in)
+    q.decal('scorchB', .52, .52, 0, 0, .003, col='#d8c8b8'); q.put(plate(circle2(.036, 14)*rng.uniform(.8, 1.2, (14, 1)), .0045, 0, sides=False), '#020202', rough=1., chart=False)
+    for k in range(9):
+        t = TAU*k/9+rng.uniform(-.15, .15); l = rng.uniform(.03, .06); w = .017; tip = .036+l*.45; P = [(.036*math.cos(t-w*15), .036*math.sin(t-w*15), .004), (.036*math.cos(t+w*15), .036*math.sin(t+w*15), .004), (tip*math.cos(t), tip*math.sin(t), .008+l*.75)]
+        P = np.array(P+P[::-1]); nn = np.cross(P[1]-P[0], P[2]-P[0]); q.put(Part(P, np.vstack([np.tile(nn, (3, 1)), np.tile(-nn, (3, 1))]), [(0, 1, 2), (3, 4, 5)]), '#8d8f90', metal=.8, rough=.4, chart=False)
+    g = f'breach_{n}_patched'; sc.pivot[g] = (0, 0, 0); q = K(sc, g).at(m_in); q.put(plate(rrect(.26, .26, .03), .008, .003).x(R('z', 7)), '#0f6a70', rough=.55, chart=False)
+    for a in range(4): q.at(R('z', 7+90*a)).put(plate(rrect(.33, .055, .004, 0, .125), .010, .002), '#cfcdc2', rough=.45, pat=.5, chart=False)
+    o = K(sc, 'ext_main').at(m_out); o.decal('scorchA', .8, .8, 0, 0, .004); o.decal('punct', .15, .15, 0, 0, .007); o.decal('streakB', .5, .8, .02, -.42, .005)
+    p = m_in @ np.array([0, 0, .05, 1]); f = m_in[:3, 2]; sc.anchors[f'anchor_breach_{n}'] = dict(p=[float(v) for v in p[:3]], yaw=float(math.atan2(f[0], f[2])))

@@ -12,6 +12,6 @@ if (bake && bake !== '-') {
   const { EXTTextureWebP } = await imp('@gltf-transform/extensions'); doc.createExtension(EXTTextureWebP).setRequired(true);
   const t = doc.createTexture('bake').setImage(buf).setMimeType(mime); for (const m of doc.getRoot().listMaterials()) if (!/^(decal|glass|mesh|lamp|brakelamp|screen|solar|beacon|led|window|engine|lens|mirror)/.test(m.getName())) { m.setOcclusionTexture(t); m.getOcclusionTextureInfo().setTexCoord(1); }
 }
-await doc.transform(dedup(), prune({ keepAttributes: true, keepLeaves: true, keepSolidTextures: true }), weld(), reorder({ encoder: MeshoptEncoder, target: 'size' }), quantize({ quantizePosition: 14, quantizeNormal: 9, quantizeTexcoord: 12 }));
+await doc.transform(dedup({ keepUniqueNames: true }), prune({ keepAttributes: true, keepLeaves: true, keepSolidTextures: true }), weld(), reorder({ encoder: MeshoptEncoder, target: 'size' }), quantize({ quantizePosition: 14, quantizeNormal: 9, quantizeTexcoord: 12 }));
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
 await io.write(out, doc); console.log('wrote', out, (fs.statSync(out).size / 1024).toFixed(0) + ' KB');

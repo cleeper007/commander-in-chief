@@ -117,11 +117,11 @@ def bake(c):
         if S in c.hu:
             fd, pn = nrm(c.hu[S][:, 0]), c.hu[S][:, 1]; fd, pn = (qrot(chest, fd), qrot(chest, pn)) if c.space.get(S) == 'chest' else (fd, pn); pn = nrm(pn-np.sum(pn*fd, -1, keepdims=True)*fd); Xh = fd*sg; Yh = -pn; Rh = qfrombasis(Xh, Yh, np.cross(Xh, Yh))
             # put most of the roll into the forearm, as a real arm does
-            rl = qmul(qinv(Rf), Rh); tw = 2*np.degrees(np.arctan2(rl[:, 0], rl[:, 3])); tw = (tw+180) % 360-180; Rf = qmul(Rf, rx(tw*.75))
+            rl = qmul(qinv(Rf), Rh); tw = np.degrees(np.unwrap(((2*np.arctan2(rl[:, 0], rl[:, 3])+np.pi) % (2*np.pi))-np.pi)); tw = tw-360*np.round(np.median(tw)/360); Rf = qmul(Rf, rx(tw*.75))
         else: Rh = qmul(Rf, d[:, h])
         Rfk = [DW[:, a], DW[:, b], DW[:, h]]; hold = [slerp(Rfk[i], R, np.where(w > .999, 1, w) if i == 2 else np.ones(F)) for i, R in enumerate((Ru, Rf, Rh))]
         if w.min() < .999: # where IK is off keep the exact FK rotations
-            k = np.clip(w/.15, 0, 1); hold = [slerp(Rfk[i], hold[i], k) for i in range(3)]
+            k = np.clip(w/.7, 0, 1); k = k*k*(3-2*k); hold = [slerp(Rfk[i], hold[i], k) for i in range(3)]
         d[:, a] = qmul(qinv(DW[:, sh]), hold[0]); d[:, b] = qmul(qinv(hold[0]), hold[1]); d[:, h] = qmul(qinv(hold[1]), hold[2])
     # legs
     miss = 0

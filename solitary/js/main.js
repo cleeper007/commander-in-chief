@@ -78,7 +78,7 @@ async function boot() {
   const pc = params.get('cam')?.split(',').map(Number);
   if (pc) G.fixedCam = pc;
   G.events.emit('ready');
-  document.getElementById('loading')?.classList.add('done');
+  if (shot) document.getElementById('loading')?.remove(); else document.getElementById('loading')?.classList.add('done');
   requestAnimationFrame(loop);
 }
 

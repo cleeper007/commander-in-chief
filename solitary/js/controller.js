@@ -17,7 +17,7 @@ export async function createController(G) {
   // ================================================================ input
   const keys = new Set(), pressed = new Set();
   const uiOpen = () => G.paused || G.ui?.isOpen?.() || C.uiOpen;
-  const EMIT = { KeyF: 'wrist', KeyL: 'lamps', Tab: 'inventory', KeyI: 'inventory', KeyM: 'map', KeyR: 'rover', KeyP: 'photo', Escape: 'pause', KeyH: 'help', KeyJ: 'log', KeyV: 'shoulder' };
+  const EMIT = { KeyF: 'wrist', KeyL: 'lamps', Tab: 'inventory', KeyI: 'inventory', KeyM: 'map', KeyR: 'rover', KeyP: 'photo', Escape: 'pause', KeyH: 'help', KeyJ: 'log', KeyV: 'shoulder', KeyE: 'interact' };
   const isTyping = e => /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '');
   addEventListener('keydown', e => {
     if (isTyping(e)) return; if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code) && !uiOpen()) e.preventDefault(); if (e.code === 'Tab') e.preventDefault();
@@ -62,7 +62,7 @@ export async function createController(G) {
     if (lx || ly || rx || ry || gp.buttons.some(x => x.pressed)) input.source = 'pad';
     if (rx || ry) { input.look.x += rx * Math.abs(rx) * 3.1 * dt * C.sensitivity; input.look.y += ry * Math.abs(ry) * 2.1 * dt * C.sensitivity * (C.invertY ? -1 : 1); idleLook = 0; }
     const r = { x: lx, y: -ly, run: b(10) || b(5) || gp.buttons[7]?.value > .3, jump: b(0), jumpHit: hit(0), interact: b(2), crouch: hit(1), aim: gp.buttons[6]?.value > .3 };
-    const M = { 3: 'wrist', 12: 'lamps', 8: 'map', 9: 'pause', 4: 'inventory', 13: 'photo', 14: 'shoulder', 15: 'rover' }; for (const i in M) if (hit(+i)) act(M[i]);
+    const M = { 2: 'interact', 3: 'wrist', 12: 'lamps', 8: 'map', 9: 'pause', 4: 'inventory', 13: 'photo', 14: 'shoulder', 15: 'rover' }; for (const i in M) if (hit(+i)) act(M[i]);
     padPrev = gp.buttons.map(x => x.pressed); return r;
   }
 
@@ -85,8 +85,8 @@ export async function createController(G) {
   const wish = new V3(), n = new V3(0, 1, 0), g = { y: 0, n: new V3(0, 1, 0), floor: null }, tmp = new V3(), tmp2 = new V3(); let jumpWind = -1, fallFrom = 0, slideT = 0, idleLook = 9, stuckT = 0;
   C.jumpSpeed = 2.55; // ~0.88 m apex, 1.4 s hang at 3.71 m/s^2
   function move(dt) {
-    const free = P.enabled && C.enabled && !uiOpen() && !P.busy && !(P.busyUntil > 0) && !P.dead && !C.cineOn && !C.photoOn, G3 = P.gaits; let mx = free ? input.move.x : 0, my = free ? input.move.y : 0; const mag = Math.min(1, Math.hypot(mx, my));
-    if (mag > .1 && P.action && P.action === 'idle_look') P.stop();
+    const free = P.enabled && C.enabled && !uiOpen() && (!P.busy || (P.softAct && P.softAct === P.action)) && !(P.busyUntil > 0) && !P.dead && !C.cineOn && !C.photoOn, G3 = P.gaits; let mx = free ? input.move.x : 0, my = free ? input.move.y : 0; const mag = Math.min(1, Math.hypot(mx, my));
+    if (mag > .1 && P.softAct && P.softAct === P.action) { P.stop(); P.softAct = null; } if (!P.action) P.softAct = null;
     const sy = Math.sin(C.yaw), cy = Math.cos(C.yaw); wish.set(sy * my - cy * mx, 0, cy * my + sy * mx); if (wish.lengthSq() > 1e-6) wish.normalize();
     P.groundAt(P.pos.x, P.pos.z, P.pos.y, STEP, g); n.copy(g.n);
     // target speed by gait
@@ -156,9 +156,9 @@ export async function createController(G) {
   const itemPos = it => it.pos?.isVector3 ? it.pos : it.pos?.getWorldPosition ? it.pos.getWorldPosition(tmp2) : tmp2.set(...(Array.isArray(it.pos) ? it.pos : [it.pos.x, it.pos.y, it.pos.z]));
   const enabled = it => { const e = it.enabled; try { return typeof e === 'function' ? !!e() : e !== false; } catch { return false; } };
   const live = (it, k, d) => { const v = it[k]; try { return typeof v === 'function' ? v() : v ?? d; } catch { return d; } };
-  function cancelHold(done) { if (animOn) { const a = animOn; animOn = null; P.reach(null); if (a.stop && (!done || a.loop)) a.stop(); } P.faceYaw = null; prog = 0; }
+  function cancelHold(done) { if (animOn) { const a = animOn; animOn = null; P.reach(null); if (a.stop && (!done || a.loop)) a.stop(); else if (done) P.softAct = P.action; /* a one-shot may finish after the hold; moving interrupts it */  } P.faceYaw = null; prog = 0; }
   function interact(dt) {
-    const able = P.enabled && C.enabled && !P.seated && !P.dead && P.grounded && !uiOpen() && !C.photoOn && !C.cineOn && (!P.busy || animOn); let best = null, bs = 1e9;
+    const able = P.enabled && C.enabled && !P.seated && !P.dead && P.grounded && !uiOpen() && !C.photoOn && !C.cineOn && (!P.busy || animOn || P.softAct); let best = null, bs = 1e9;
     if (able) {
       const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), cx = Math.sin(C.yaw), cz = Math.cos(C.yaw);
       for (const it of G.interactables) { if (!it || !it.pos) continue; const p = itemPos(it), dx = p.x - P.pos.x, dz = p.z - P.pos.z, d = Math.hypot(dx, dz), r = (it.radius ?? 1.6); if (d > r || Math.abs(p.y - P.pos.y) > 3.2 || !enabled(it)) continue; const k = d > .01 ? 1 / d : 0, face = (dx * fx + dz * fz) * k, look_ = (dx * cx + dz * cz) * k; if (d > .7 && face < -.25 && look_ < .3) continue; const s = d * (1.6 - .5 * face - .5 * look_) - (it === cur ? .35 : 0) - (it.priority || 0); if (s < bs) { bs = s; best = it; } }
@@ -170,7 +170,7 @@ export async function createController(G) {
       const hold = +live(cur, 'hold', 0) || 0, p = itemPos(cur); P.faceYaw = Math.atan2(p.x - P.pos.x, p.z - P.pos.z);
       if (Math.hypot(input.move.x, input.move.y) > .35 && prog > 0) { cancelHold(); need = true; } // moving cancels
       else {
-        if (!animOn && hold > .15) { const a = live(cur, 'anim', null) || 'interact'; if (P.clips[a]) { const c = P.clips[a]; const lp = hold > c.dur * 1.25; const o = { full: true, lock: true, loop: c.loop || undefined, onEvent: (nm) => G.events.emit('interactEvent', { id: cur?.id, event: nm, action: a }) }; if (!c.loop) o.speed = clamp(c.dur / hold, .55, 1.8); if (!c.loop && lp) o.hold = true; const h_ = P.play(a, o); animOn = { ...h_, loop: true }; if (c.x.reach || /interact|wrench/.test(a)) P.reach(p.clone()); } else animOn = { stop() {}, loop: false }; }
+        if (!animOn && hold > .15) { const a = live(cur, 'anim', null) || 'interact'; if (P.clips[a]) { const c = P.clips[a]; const lp = hold > c.dur * 1.25; const o = { full: true, lock: true, loop: c.loop || lp || undefined, onEvent: (nm) => G.events.emit('interactEvent', { id: cur?.id, event: nm, action: a }) }; if (!c.loop && !lp) o.speed = clamp(c.dur / hold, .8, 1.5); const h_ = P.play(a, o); animOn = { ...h_, loop: o.loop }; if (c.x.reach || /interact|wrench/.test(a)) P.reach(p.clone()); } else animOn = { stop() {}, loop: false }; }
         prog += hold > 0 ? dt / hold : 1;
         if (prog >= 1) { const it = cur; const inst = hold <= .15 ? live(it, 'anim', null) : null; cancelHold(true); need = true; if (inst && P.clips[inst] && !it.noAutoAnim && !P.busy) P.play(inst); try { it.onUse?.(it); } catch (e) { console.error('[use]', it.id, e); } G.events.emit('use', { id: it.id, item: it }); lastSent = null; }
       }
@@ -208,12 +208,12 @@ export async function createController(G) {
     tight = damp(tight, P.indoors ? 1 : 0, 3.5, dt); runK = damp(runK, sstep(3, 4.8, sp) * (P.grounded ? 1 : .8), 2.6, dt); carK = damp(carK, seat, 2.5, dt); const aim = C._aim = damp(C._aim ?? 0, input.aim ? 1 : 0, 8, dt), cr = C._cr = damp(C._cr ?? 0, P.crouch || /kneel|plant|ground|water/.test(P.action || '') ? 1 : 0, 3, dt);
     // pivot: above the shoulder, vertically soft so the lope reads against the frame
     C.stepOff = damp(C.stepOff || 0, 0, 9, dt);
-    piv.copy(P.pos); piv.y += lerp(1.56, 1.5, tight) - cr * .38 + (C.stepOff || 0); const h = P.rig.P[P.rig.hips * 3 + 1] - .9; piv.y += clamp(h, -.6, .2) * .22;
+    piv.copy(P.pos); piv.y += lerp(1.46, 1.5, tight) - cr * .38 + (C.stepOff || 0); const h = P.rig.P[P.rig.hips * 3 + 1] - .9; piv.y += clamp(h, -.6, .2) * .22;
     if (seat && ct) piv.copy(ct.pos);
-    if (first || prevPiv.distanceTo(piv) > 6) { pivS.copy(piv); first = false; C._snap = 1; } else { const kx = lerp(22, 14, runK); pivS.x = damp(pivS.x, piv.x, kx, dt); pivS.z = damp(pivS.z, piv.z, kx, dt); pivS.y = damp(pivS.y, piv.y, P.grounded ? 12 : 7, dt); pivS.x += (piv.x - prevPiv.x) * .55 * Math.exp(-kx * dt); pivS.z += (piv.z - prevPiv.z) * .55 * Math.exp(-kx * dt); }
+    if (first || prevPiv.distanceTo(piv) > 6) { pivS.copy(piv); first = false; C._snap = 1; } else { const kx = lerp(22, 17, runK); pivS.x = damp(pivS.x, piv.x, kx, dt); pivS.z = damp(pivS.z, piv.z, kx, dt); pivS.y = damp(pivS.y, piv.y, P.grounded ? 12 : 7, dt); pivS.x += (piv.x - prevPiv.x) * .55 * Math.exp(-kx * dt); pivS.z += (piv.z - prevPiv.z) * .55 * Math.exp(-kx * dt); }
     prevPiv.copy(piv);
     const cp = Math.cos(C.pitch), sy = Math.sin(C.yaw), cy = Math.cos(C.yaw); dirv.set(-sy * cp, Math.sin(C.pitch), -cy * cp); right.set(-cy, 0, sy);
-    const dWant = (lerp(lerp(3.15, 2.0, tight), 1.75, aim) + runK * .55) * C.zoom, dF = lerp(dWant, (ct?.dist ?? 6.2) * C.zoom, carK);
+    const dWant = (lerp(lerp(3.3, 2.0, tight), 2.45, aim) + runK * .15) * C.zoom, dF = lerp(dWant, (ct?.dist ?? 6.2) * .84 * C.zoom, carK);
     sx = damp(sx, C.shoulder * lerp(lerp(.46, .36, tight), .5, aim) * (1 - carK) * (1 - .35 * runK), 6, dt);
     // shoulder offset itself must not poke through a wall
     const side = Math.sign(sx) || 1; tmp.copy(right).multiplyScalar(side); const sMax = castCam(pivS, tmp, Math.abs(sx) + .15) - .12; const off = side * Math.min(Math.abs(sx), Math.max(0, sMax));
@@ -224,7 +224,7 @@ export async function createController(G) {
     cam.position.y += kickX * .22; const gy = P.groundAt(cam.position.x, cam.position.z, P.pos.y, 1.2) + .16; if (cam.position.y < gy) cam.position.y = gy;
     look3.copy(want).addScaledVector(dirv, -6); cam.up.set(0, 1, 0); cam.lookAt(look3);
     cam.rotateX(nz(nT * .9, 1) * hh * 1.2 + nz(nT * 17, 4) * shake * .028 + kickX * .02); cam.rotateY(nz(nT * .8, 2) * hh * 1.4 + nz(nT * 15, 5) * shake * .028); cam.rotateZ(nz(nT * .7, 3) * hh + nz(nT * 13, 6) * shake * .02 + clamp(-P.turnRate * .006, -.016, .016) * runK);
-    fov = damp(fov, lerp(lerp(52, 58, tight), 40, aim) + runK * 7 + carK * (3 + 9 * (ct?.speed01 || 0)), 4, dt); setFov(fov + C.fovAdd);
+    fov = damp(fov, lerp(lerp(51, 58, tight), 45, aim) + runK * 6 + carK * (2 + 8 * (ct?.speed01 || 0)), 4, dt); setFov(fov + C.fovAdd);
     // fade out the suit when the camera is squeezed against it
     const near = cam.position.distanceTo(tmp.copy(pivS)) ; P.object.visible = !(near < .55 && !P.seated);
   }

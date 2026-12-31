@@ -93,7 +93,7 @@ export async function createPlayer(G) {
   P.load = 0;
   P.bone = name => { const k = rig.i(name); return k >= 0 ? rig.bones[k] : (sockets[name] ?? null); };
   P.teleport = (x, y, z, yaw = P.yaw) => {
-    P.pos.set(x, y ?? P.groundAt(x, z, 1e4), z); P.vel.set(0, 0, 0); P.yaw = yaw; P.grounded = true; for (const f of feet) { f.locked = false; f.ox = f.oz = 0; f.d = null; } pelvis = 0;
+    P.pos.set(x, y ?? P.groundAt(x, z, 1e4), z); P.vel.set(0, 0, 0); P.yaw = yaw; P.grounded = true; for (const f of feet) { f.locked = false; f.ox = f.oz = f.step = 0; f.d = null; } pelvis = 0;
     object.position.copy(P.pos); object.rotation.y = yaw; object.updateMatrixWorld(true); G.events.emit('teleport', P.pos);
   };
   P.setIndoors = v => { v = !!v; if (v === P.indoors) return; P.indoors = v; G.events.emit('indoors', v); };
@@ -119,7 +119,7 @@ export async function createPlayer(G) {
   // ---------- seat
   P.seat = (anchor, { enter = false, clip = 'drive' } = {}) => {
     if (anchor) {
-      P.seated = anchor; P.vel.set(0, 0, 0); P.state = 'seated'; anchor.add(object); object.position.set(0, 0, 0); object.rotation.set(0, 0, 0); P.play(clip, { loop: true, fadeIn: 0.001, lock: true });
+      P.seated = anchor; P.vel.set(0, 0, 0); P.state = 'seated'; anchor.add(object); findYoke(anchor); object.position.set(0, 0, 0); object.rotation.set(0, 0, 0); P.play(clip, { loop: true, fadeIn: 0.001, lock: true });
     } else if (P.seated) {
       G.scene.attach(object); const e = new THREE.Euler().setFromQuaternion(object.quaternion, 'YXZ'); P.seated = null; object.quaternion.identity(); P.stop(0.4);
       const w = object.position; P.teleport(w.x, null, w.z, e.y);
@@ -132,7 +132,7 @@ export async function createPlayer(G) {
   const FWD = [gait('walk', 0), gait('lope', 0), gait('sprint', 0)]; for (const g of FWD) g.v = Math.abs(g.c?.speed) || 1;
   P.gaits = { walk: clips.walk?.speed, lope: clips.lope?.speed, sprint: clips.sprint?.speed, back: Math.abs(clips.walk_back?.speed || 1), strafe: Math.abs(clips.strafe_l?.speed || 1), storm: clips.walk_storm?.speed || 1, carry: clips.carry_walk?.speed || 1 };
   const W = new Map(); // clip -> weight
-  let idleT = 0, idleName = 'idle', idleClock = 0, dominant = null, lastPhase = 0, airT = 0, air = null, landT = 9, landClip = null, landK = 0, turnW = 0, turnDir = 1, crouchW = 0;
+  let idleT = 0, idleName = 'idle', idleClock = 0, dominant = null, lastPhase = 0, airT = 0, air = null, landT = 9, landClip = null, landK = 0, turnW = 0, turnDir = 1, crouchW = 0, loadW = 0;
   const moveW = { f: 0, b: 0, l: 0, r: 0, sp: 0, carry: 0, storm: 0 };
 
   function gaitWeights(dt) {
@@ -171,7 +171,7 @@ export async function createPlayer(G) {
     let acc = g.idle, best = 0; dominant = null;
     for (const [c, w] of W) { acc += w; c.sample(P.phase * c.dur, tmp); mixPose(loco, tmp, w / acc); if (w > best) { best = w; dominant = c; } }
     P.gaitWeight = 1 - g.idle;
-    if (dominant && g.sp > .25) for (const e of dominant.events) { const p = e.p ?? e.t / dominant.dur, crossed = lastPhase <= P.phase ? (p > lastPhase && p <= P.phase) : (p > lastPhase || p <= P.phase); if (crossed && /^step/.test(e.name)) footstep(e.name.endsWith('L') ? 'L' : 'R', clamp(g.sp / 4.5, .15, 1.2)); }
+    if (dominant && g.sp > .25 && P.grounded) for (const e of dominant.events) { const p = e.p ?? e.t / dominant.dur, crossed = lastPhase <= P.phase ? (p > lastPhase && p <= P.phase) : (p > lastPhase || p <= P.phase); if (crossed && /^step/.test(e.name)) footstep(e.name.endsWith('L') ? 'L' : 'R', clamp(g.sp / 4.5, .15, 1.2)); }
   }
   let turnPh = 0;
 
@@ -192,7 +192,7 @@ export async function createPlayer(G) {
   let airStart = null; P.busyUntil = 0;
 
   // ---------- feet
-  const mkFoot = s => ({ s, thigh: B['thigh.' + s], shin: B['shin.' + s], foot: B['foot.' + s], toe: B['toe.' + s], locked: false, lx: 0, lz: 0, ox: 0, oz: 0, wx: 0, wz: 0, d: null, n: new V3(0, 1, 0), c: 0 });
+  const mkFoot = s => ({ s, thigh: B['thigh.' + s], shin: B['shin.' + s], foot: B['foot.' + s], toe: B['toe.' + s], locked: false, lx: 0, lz: 0, ox: 0, oz: 0, wx: 0, wz: 0, step: 0, lift: 0, sx: 0, sz: 0, d: null, n: new V3(0, 1, 0), c: 0 });
   const feet = [mkFoot('L'), mkFoot('R')]; let pelvis = 0, ikW = 1;
   const ankleH = rig.P0[B['foot.L'] * 3 + 1];
   const qa = new Float32Array(4), qb = new Float32Array(4), va = new Float32Array(3);
@@ -216,7 +216,7 @@ export async function createPlayer(G) {
   rig.fkOne = (p, k) => { const a = rig.parent[k]; qmulTo(rig.W, k * 4, rig.W, a * 4, p.q, k * 4); const t = rig.t0, i = k * 3; if (k === rig.hips) qrotTo(rig.P, i, rig.W, a * 4, p.h[0], p.h[1], p.h[2]); else qrotTo(rig.P, i, rig.W, a * 4, t[i], t[i + 1], t[i + 2]); for (let e = 0; e < 3; e++) rig.P[i + e] += rig.P[a * 3 + e]; };
 
   function footIK(dt) {
-    const s = Math.sin(P.yaw), c = Math.cos(P.yaw), on = P.grounded && !P.seated && !P.noIK ? 1 : 0; ikW = damp(ikW, on, on ? 16 : 9, dt); if (ikW < .01) { for (const f of feet) { f.locked = false; f.ox = f.oz = 0; f.d = null; world(f); } pelvis = damp(pelvis, 0, 10, dt); return; }
+    const s = Math.sin(P.yaw), c = Math.cos(P.yaw), on = P.grounded && !P.seated && !P.noIK ? 1 : 0; ikW = damp(ikW, on, on ? 16 : 9, dt); if (ikW < .02) { for (const f of feet) { f.locked = false; f.ox = f.oz = f.step = f.lift = 0; f.d = null; world(f); } pelvis = damp(pelvis, 0, 10, dt); return; }
     function world(f) { const i = f.toe * 3; f.wx = P.pos.x + rig.P[i] * c + rig.P[i + 2] * s; f.wz = P.pos.z - rig.P[i] * s + rig.P[i + 2] * c; }
     let low = 9;
     for (const f of feet) {
@@ -224,20 +224,26 @@ export async function createPlayer(G) {
       if (isAct) ct = actClip.contacts.length ? actClip.contact(f.s, actT / actClip.dur % 1.00001) : (rig.P[f.toe * 3 + 1] < .06 ? 1 : 0);
       else if (landClip) ct = 1; else { ct = 0; let tw = 0; for (const [cl, w] of W) { ct += w * cl.contact(f.s, P.phase); tw += w; } const still = Math.max(0, 1 - tw); ct += still * (turnW > .3 ? (clips[turnDir > 0 ? 'turn_l' : 'turn_r']?.contact(f.s, turnPh) ?? 1) : 1); }
       f.c = damp(f.c, ct, 30, dt);
-      const hard = ct > .5; // lock ball of foot to the ground while planted
-      if (hard && !f.locked) { f.locked = true; f.lx = f.wx + f.ox; f.lz = f.wz + f.oz; }
-      if (!hard) f.locked = false;
-      if (f.locked) { f.ox = f.lx - f.wx; f.oz = f.lz - f.wz; const e = Math.hypot(f.ox, f.oz), max = .13 + .05 * P.speed; if (e > max) { f.lx = f.wx + f.ox * max / e; f.lz = f.wz + f.oz * max / e; f.ox *= max / e; f.oz *= max / e; } }
-      else { const k = Math.exp(-11 * dt); f.ox *= k; f.oz *= k; }
+      const hard = ct > .5; // the ball of a planted foot is locked to the ground
+      const other = feet[f.s === 'L' ? 1 : 0]; f.lift = 0;
+      if (f.step > 0) { // corrective step: the foot is picked up and put back under the body instead of being dragged
+        f.step = Math.min(1, f.step + dt / f.stepT); const u = f.step, k = 1 - u * u * (3 - 2 * u); f.ox = f.sx * k; f.oz = f.sz * k; f.lift = Math.sin(Math.PI * u) * f.stepH; if (u >= 1) { f.step = 0; f.locked = false; }
+      } else if (hard) {
+        if (!f.locked) { f.locked = true; f.lx = f.wx + f.ox; f.lz = f.wz + f.oz; }
+        f.ox = f.lx - f.wx; f.oz = f.lz - f.wz; const e = Math.hypot(f.ox, f.oz), max = P.speed < .2 ? .045 : .15 + .05 * P.speed;
+        if (e > max && !(other.step > 0)) { f.step = 1e-4; f.sx = f.ox; f.sz = f.oz; f.stepT = lerp(.34, .2, clamp(P.speed / 2, 0, 1)); f.stepH = clamp(e * .32, .02, .075); }
+        else if (e > .5) { f.lx = f.wx + f.ox * .5 / e; f.lz = f.wz + f.oz * .5 / e; f.ox *= .5 / e; f.oz *= .5 / e; }
+      } else { f.locked = false; const k = Math.exp(-11 * dt); f.ox *= k; f.oz *= k; }
       f.wx += f.ox; f.wz += f.oz;
       P.groundAt(f.wx, f.wz, P.pos.y, .45, _gs); let d = clamp(_gs.y - P.pos.y, -.55, .55); f.d = f.d == null ? d : damp(f.d, d, 20, dt); f.n.lerp(_gs.n, 1 - Math.exp(-14 * dt)).normalize();
       low = Math.min(low, f.d * lerp(.45, 1, f.c));
     }
-    pelvis = damp(pelvis, clamp(low, -.42, .12), 11, dt);
+    crouchW = damp(crouchW, P.crouch ? P.gaitWeight : 0, 7, dt); loadW = damp(loadW, P.load && !P.seated ? 1 : 0, 4, dt);
+    pelvis = damp(pelvis, clamp(low, -.42, .12) - .24 * crouchW - .022 * loadW, 11, dt);
     const h = pose.h, dy = pelvis * ikW; // hips translation lives in root space (z up)
     h[2] += dy; rig.fk(pose, rig.hips);
     for (const f of feet) {
-      const i = f.foot * 3, lx = f.ox * c - f.oz * s, lz = f.ox * s + f.oz * c; const tgt = new V3(rig.P[i] + lx * ikW, rig.P[i + 1] - dy + f.d * ikW, rig.P[i + 2] + lz * ikW);
+      const i = f.foot * 3, lx = f.ox * c - f.oz * s, lz = f.ox * s + f.oz * c; const tgt = new V3(rig.P[i] + lx * ikW, rig.P[i + 1] - dy + (f.d + f.lift) * ikW, rig.P[i + 2] + lz * ikW);
       // align sole to the ground under it
       const nl = new V3(f.n.x * c - f.n.z * s, f.n.y, f.n.x * s + f.n.z * c), al = ikW * lerp(.35, 1, f.c), qAl = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(UP, nl), al);
       const up = new V3(0, clamp(rig.P[i + 1] - dy, 0, .3), 0); tgt.add(up.clone().applyQuaternion(qAl)).sub(up);
@@ -247,7 +253,18 @@ export async function createPlayer(G) {
   }
   const FWDV = new V3(0, 0, 1);
 
+  // gloves stay on the steering yoke: grip points are captured in the yoke's neutral frame, then follow it
+  let yoke = null; const mI = new THREE.Matrix4(), mY = new THREE.Matrix4();
+  function findYoke(anchor) { yoke = null; let r = anchor; while (r.parent && r.parent !== G.scene) r = r.parent; r.traverse(o => { if (!yoke && o.name === 'yoke') yoke = { o, grips: null }; }); }
+  function yokeIK() {
+    if (!yoke || !P.seated || P.action !== 'drive' || actW < .98) return; const o = yoke.o; o.updateWorldMatrix(true, false); object.updateWorldMatrix(true, false);
+    if (!yoke.grips) { if (actT < .8) return; const q = o.quaternion.clone(); o.quaternion.identity(); o.updateMatrixWorld(true); mI.copy(o.matrixWorld).invert().multiply(object.matrixWorld); yoke.grips = ['L', 'R'].map(S => { const h = B['hand.' + S]; return { S, p: new V3().fromArray(rig.P, h * 3).applyMatrix4(mI) }; }); yoke.base = object.matrixWorld.clone().invert().multiply(o.matrixWorld); o.quaternion.copy(q); o.updateMatrixWorld(true); }
+    mY.copy(object.matrixWorld).invert().multiply(o.matrixWorld); const qd = new THREE.Quaternion().setFromRotationMatrix(mY).multiply(new THREE.Quaternion().setFromRotationMatrix(yoke.base).invert());
+    for (const g of yoke.grips) { const S = g.S, h = B['hand.' + S], qh = qd.clone().multiply(new THREE.Quaternion().fromArray(rig.W, h * 4)); ik2(B['upper_arm.' + S], B['forearm.' + S], h, g.p.clone().applyMatrix4(mY), new V3(S === 'R' ? -.6 : .6, -.8, -.2), .1); qh.toArray(qa); rig.setModel(pose, h, qa); }
+    rig.fk(pose, 1);
+  }
   function handIK(dt) {
+    yokeIK();
     const o = actOpt, want = reach && !reach.off ? (actClip?.x.reach ? curve(actClip.x.reach, actT) : 1) : 0; reachW = damp(reachW, want, 10, dt); if (reachW < .01 || !reach) { if (reach?.off) reach = null; return; }
     const S = reach.hand, a = B['upper_arm.' + S], b = B['forearm.' + S], h = B['hand.' + S]; const t = object.worldToLocal(v3.copy(reach.p)).clone(); if (t.z < .1) return;
     const sh = new V3().fromArray(rig.P, a * 3), cur = new V3().fromArray(rig.P, h * 3), dir = t.clone().sub(sh), L = dir.length(), palm = .12; t.copy(sh).addScaledVector(dir, Math.min(L - palm, .53) / L);
@@ -264,7 +281,7 @@ export async function createPlayer(G) {
   function body(dt) {
     const full = actOpt && actOpt.layer === 'full' ? actW : 0, free = 1 - full, s = Math.sin(P.yaw), c = Math.cos(P.yaw);
     const af = P.accel.x * s + P.accel.z * c, as = P.accel.x * c - P.accel.z * s, air_ = P.grounded ? 1 : .35;
-    const lp = spring(S.leanP, clamp(af * 1.5, -9, 11) * free * air_ + P.slopeDir * 9 * free, 1.6, .75, dt), lr = spring(S.leanR, clamp(-as * 1.15, -11, 11) * free * air_, 1.5, .72, dt), R = Math.PI / 180;
+    const lp = spring(S.leanP, clamp(af * 1.5, -9, 11) * free * air_ + (P.slopeDir * 9 + crouchW * 26 + loadW * 9) * free, 1.6, .75, dt), lr = spring(S.leanR, clamp(-as * 1.15, -11, 11) * free * air_, 1.5, .72, dt), R = Math.PI / 180;
     breath += dt * lerp(.24, .62, P.exertion); const br = Math.sin(breath * TAU), ba = lerp(.55, 2.1, P.exertion) * (P.dead ? 0 : 1); noiseT += dt;
     // aim the visor toward where the player looks (limited: a pressure suit does not twist much)
     const ly = P.look.w * free * clamp(wrapPi(P.look.yaw - P.yaw), -1.35, 1.35), lyF = Math.abs(wrapPi(P.look.yaw - P.yaw)) > 2.3 ? 0 : ly;
@@ -340,24 +357,26 @@ diffuseColor.rgb=mix(diffuseColor.rgb,uDirtCol*(.75+.5*dm),dA*.82); roughnessFac
     if (P.busyUntil > 0) P.busyUntil -= dt;
     // base layer
     sampleGround(dt); copyPose(pose, loco);
-    if (air) { airT += dt; const as = airStart; if (as && airT < as.dur) { as.sample(airT, pose); const u = sstep(as.dur - .28, as.dur, airT); if (u > 0) { air.sample(airT, tmp); mixPose(pose, tmp, u); } } else air.sample(airT, pose); }
+    if (air) { airT += dt; const as = airStart; if (as && airT < as.dur) { as.sample(airT, pose); const u = sstep(as.dur - .28, as.dur, airT); if (u > 0) { air.sample(airT, tmp); mixPose(pose, tmp, u); } } else air.sample(airT, pose);
+      if (P.vel.y < 0) { const hgt = P.pos.y - P.groundAt(P.pos.x + P.vel.x * .2, P.pos.z + P.vel.z * .2, P.pos.y), ttg = (P.vel.y + Math.sqrt(P.vel.y * P.vel.y + 2 * 3.71 * Math.max(0, hgt))) / 3.71, w = .85 * (1 - sstep(.08, .42, ttg)); if (w > .01) { clips.land.sample(0, tmp); mixPose(pose, tmp, w); } } } // legs reach for the ground
     else if (landClip) { landT += dt; const run = sstep(1.2, 2.6, P.speed), D = landClip.dur * lerp(1, .55, run); landClip.sample(landT * lerp(1, 1.5, run), tmp); const w = landK * (1 - sstep(D * .45, D, landT)) * lerp(1, .55, run); mixPose(pose, tmp, w); if (landT > D) landClip = null; }
     // action layer
     if (actOpt) {
       const o = actOpt, c = actClip, prev = actT; actT += dt * o.rate; o.age += dt; actW = o.fadeIn < .01 ? 1 : Math.min(1, actW + dt / o.fadeIn);
       for (const e of c.events) { const lo = o.loop ? prev % c.dur : prev, hi = o.loop ? actT % c.dur : actT; if (lo <= hi ? (e.t > lo && e.t <= hi) || (prev === 0 && e.t === 0) : e.t > lo || e.t <= hi) { o.onEvent?.(e.name, e); G.events.emit('anim', { action: o.name, event: e.name }); if (/^step/.test(e.name)) footstep(e.name.endsWith('L') ? 'L' : 'R', .4); } if (actOpt !== o) break; }
-      if (actOpt === o) { c.sample(actT, act); if (!o.loop && actT >= c.dur - (o.hold ? 0 : o.fadeOut * .8) && !o.done) { o.done = true; if (!o.hold) { lastFade = o.fadeOut; finish(true); } else o.onDone?.(true), o.onDone = null; } else if (o.age >= o.until && !o.done) { lastFade = o.fadeOut; finish(true); } }
+      if (actOpt === o) { c.sample(o.loop && !c.loop ? actT % c.dur : actT, act); if (!o.loop && actT >= c.dur - (o.hold ? 0 : o.fadeOut * .8) && !o.done) { o.done = true; if (!o.hold) { lastFade = o.fadeOut; finish(true); } else o.onDone?.(true), o.onDone = null; } else if (o.age >= o.until && !o.done) { lastFade = o.fadeOut; finish(true); } }
       actMask = o.layer === 'full' ? null : o.layer === 'arms' ? maskArms : maskUpper;
     } else if (actW > 0) { actW = Math.max(0, actW - dt / lastFade); actT += dt; if (actClip) actClip.sample(actClip.loop ? actT : Math.min(actT, actClip.dur), act); if (actW === 0) actClip = null; }
     if (actW > 0 && actClip) { inertAct.apply(act, dt); mixPose(pose, act, sstep(0, 1, actW), actMask); } else inertAct.last = null;
     inertBase.apply(pose, dt);
+    tilt = actW > 0 && actClip?.x.tilt ? curve(actClip.x.tilt, actT) * actW : 0; // lying poses follow the slope of the ground
     if (P.useProcedural) body(dt); else rig.fk(pose);
     footIK(dt); handIK(dt); rig.write(pose); dynamics(dt);
-    if (!P.seated) { object.position.copy(P.pos); object.rotation.set(0, P.yaw, 0); } else object.getWorldPosition(P.pos);
+    if (!P.seated) { object.position.copy(P.pos); object.rotation.set(0, P.yaw, 0); if (tilt > .001) { P.groundAt(P.pos.x, P.pos.z, P.pos.y, .45, _gs); object.quaternion.premultiply(qT2.identity().slerp(qT.setFromUnitVectors(UP, _gs.n), tilt)); } } else { object.getWorldPosition(P.pos); const e = object.matrixWorld.elements; P.yaw = prevYaw = Math.atan2(e[8], e[10]); }
     object.updateMatrixWorld(true); fxUpdate(dt);
     P.state = P.dead ? 'dead' : P.seated ? 'seated' : !P.grounded ? (P.vel.y > 0 ? 'jump' : 'fall') : P.busy ? 'action' : landClip && landT < .25 ? 'land' : P.speed < .12 ? (P.crouch ? 'crouch' : 'idle') : P.speed < (FWD[0].v + FWD[1].v) / 2 ? 'walk' : P.speed < (FWD[1].v + FWD[2].v) / 2 ? 'lope' : 'sprint';
   };
-  let actMask = null; const _zero = new V3();
+  let actMask = null, tilt = 0; const _zero = new V3();
   function fxUpdate(dt) { lampI = damp(lampI, P.lamps ? 1 : 0, 14, dt); spot.intensity = lampI * P.lampPower; for (const m of lampMats) if (m.emissive) { m.emissive.setHex(0xfff1dc); m.emissiveIntensity = lampI * 6; } footY.value = P.pos.y; statusLights(); drawWrist(dt); }
   P.update = dt => { if (!G.controller) P.animate(dt); };
   P.pose = pose; P.feet = feet;

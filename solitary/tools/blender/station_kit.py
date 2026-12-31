@@ -10,7 +10,7 @@ from mathutils.geometry import delaunay_2d_cdt
 TAU = math.tau
 def hexc(h):
     if not isinstance(h, str): return np.array(h, float)
-    h = h.lstrip('#'); return np.array([int(h[i:i+2], 16) / 255 for i in (0, 2, 4)])
+    h = h.lstrip('#'); h = ''.join(c*2 for c in h) if len(h) == 3 else h; return np.array([int(h[i:i+2], 16) / 255 for i in (0, 2, 4)])
 def unit(v): v = np.asarray(v, float); return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
 # ---------- transforms ----------

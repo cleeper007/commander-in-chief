@@ -17,7 +17,7 @@ const TIER = {
   high: { sprites: 1100, grains: 3200, motes: 420, salt: 2600, storm: 1300, res: .5, steps: 12, vol: 28, hgrid: 64 },
   ultra: { sprites: 1500, grains: 5000, motes: 700, salt: 4200, storm: 2200, res: .67, steps: 18, vol: 40, hgrid: 64 },
 };
-const DUST = [.60, .335, .165], SAND = [.40, .205, .098], ROCK = [.15, .115, .095], ICE = [.86, .92, .97];
+const DUST = [.60, .335, .165], SAND = [.40, .205, .098], ROCK = [.15, .115, .095], ICE = [.86, .92, .97], SMOKE = [.50, .40, .32];
 
 /* ------------------------------------------------------------------ shared GLSL ------------------- */
 const LIGHT_GLSL = /* glsl */`
@@ -78,7 +78,7 @@ void main() {
   vec3 L = uAtm[0].xyz; vec2 l = vec2(dot(L, R), dot(L, U)); l = vec2(l.x * cr + l.y * sr, -l.x * sr + l.y * cr); if (i3.y > 0.5) l.x = -l.x;
   vL = vec3(l, dot(L, toC));
   vec2 up = vec2(sr, cr); if (i3.y > 0.5) up.x = -up.x; vF = vec4(i1.y, i1.z, i1.w, 0.0); vAmbD = vec3(up, 0.0);
-  float sh = mix(fxShadow(wp + L * 0.25), fxShadow(c + L * (0.25 + s * 0.4)), 0.5);
+  float sh = mix(fxShadow(wp + L * 0.25), fxShadow(c + L * (0.25 + s * 0.4)), 0.5); sh = mix(0.22, 1.0, sh);
   vSun = i2.rgb * uSunCol * (0.31831 * sh) * fxPhase(-dot(toC, L));
   vAmbU = i2.rgb; vGlow = i2.w * vec3(1.0);
   vFog = fogTerm(c);
@@ -106,7 +106,7 @@ void main() {
   float all_ = (P.r + P.g + P.b + N.r + N.g + N.b) / 6.0;
   vec3 col = vSun * lit * 1.12 + vAmbU * (uSkyCol * (0.55 * top + 0.5 * all_) + uGndCol * 0.35 * all_);
   // hot cores: blackbody-ish ramp, brighter where the cloud is dense
-  if (vGlow.x > 0.0) { float g = vGlow.x * P.a * P.a * (0.35 + 0.65 * N.b); col += vec3(1.0, 0.42 * min(1.0, 0.4 + g * 0.05), 0.12 * min(1.0, g * 0.08)) * g; }
+  if (vGlow.x > 0.0) { float g = vGlow.x * P.a * P.a * P.a * (0.1 + 0.9 * N.b * N.b); col += vec3(1.0, 0.30 + 0.45 * min(1.0, g * 0.05), 0.06 + 0.35 * min(1.0, g * 0.03)) * g; }
   gl_FragColor = vec4((col * vFog.a + vFog.rgb) * al, al);
 }`;
 
@@ -262,7 +262,7 @@ void main() {
     s = 0.0022 + 0.0045 * g0.w * g0.w * g0.w; vec3 e = abs(q - 0.5) * 2.0; a = (1.0 - smoothstep(0.5, 1.0, max(e.x, max(e.y, e.z)))); a *= step(g0.y, uAmt) * 0.9;
   #endif
   vec3 vp = (viewMatrix * vec4(p, 1.0)).xyz, vv = mat3(viewMatrix) * v; float z = -vp.z;
-  if (a <= 0.0 || z < 0.12) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  a *= smoothstep(0.35, 1.1, z); if (a <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float px = z / uPx.x, coc = px * uPx.x * 0.0011 * abs(1.0 - z / 4.0) / z * 1.6; // small-aperture defocus for grains by the lens
   float s0 = s; s = max(s + coc, px * 1.1); a *= clamp(s0 * s0 / (s * s) * 2.5, 0.0, 1.0); vB = clamp(coc / s, 0.0, 1.0);
   vec2 dir = vv.xy; float spd = length(dir), str = spd * uPx.y; dir = spd > 1e-3 ? dir / spd : vec2(1.0, 0.0);
@@ -313,9 +313,42 @@ function createStreaks(N) {
   const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.attributes.position = quad.attributes.position;
   const buf = new Float32Array(N * 12), ib = new THREE.InstancedInterleavedBuffer(buf, 12, 1); ib.setUsage(THREE.DynamicDrawUsage);
   for (let i = 0; i < 3; i++) g.setAttribute('g' + i, new THREE.InterleavedBufferAttribute(ib, 4, i * 4)); g.instanceCount = 0;
-  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'fxStreaks', vertexShader: STREAK_V, fragmentShader: STREAK_F, ...INSCENE })); mesh.frustumCulled = false; mesh.renderOrder = 58; mesh.matrixAutoUpdate = false; mesh.name = 'fxStreaks';
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'fxStreaks', vertexShader: STREAK_V, fragmentShader: STREAK_F, side: THREE.DoubleSide, ...INSCENE })); mesh.frustumCulled = false; mesh.renderOrder = 58; mesh.matrixAutoUpdate = false; mesh.name = 'fxStreaks';
   let n = 0;
   return { mesh, begin() { n = 0; }, add(h, t, w, i, r, gr, b, s = 0) { if (n >= N) return; const e = n++ * 12; buf[e] = h.x; buf[e + 1] = h.y; buf[e + 2] = h.z; buf[e + 3] = w; buf[e + 4] = t.x; buf[e + 5] = t.y; buf[e + 6] = t.z; buf[e + 7] = i; buf[e + 8] = r; buf[e + 9] = gr; buf[e + 10] = b; buf[e + 11] = s; }, end() { g.instanceCount = n; mesh.visible = n > 0; if (n) ib.needsUpdate = true; } };
+}
+
+/* ------------------------------------------------------------------ smoke trails on curves -------- */
+const TRAIL_V = /* glsl */`
+attribute vec4 g0, g1, g2, g3; // from,t0 | control,flight time | to,seed | width start, width end, life, strength
+uniform vec3 uWind; varying vec2 vQ; varying vec4 vP; varying float vZ; varying vec3 vSun; varying vec4 vFog;
+vec3 bz(float s) { return g0.xyz * (1.0 - s) * (1.0 - s) + g1.xyz * 2.0 * s * (1.0 - s) + g2.xyz * s * s; }
+vec3 tr(float u, float now, out float age) { age = max((now - u) * g1.w, 0.0); float a = age; vec3 p = bz(u * (1.35 - 0.35 * u)); float wig = 1.0 - exp(-a * 0.5), k = mix(g3.x, g3.y, u); p += uWind * a * 0.7 + k * wig * 2.0 * vec3(sin(u * 31.0 + g2.w * 40.0), 0.6 * sin(u * 23.0 + g2.w * 70.0), cos(u * 27.0 + g2.w * 20.0)); return p; }
+void main() {
+  float now = (uTime - g0.w) / g1.w, u = (position.x + 0.5) * clamp(now, 0.0, 1.0), age, a2; float dead = (uTime - g0.w - g1.w) / g3.z;
+  if (now <= 0.0 || dead >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 p = tr(u, now, age), q = tr(u + 0.004, now, a2), ax = normalize(q - p + 1e-5), V = normalize(cameraPosition - p), sd = normalize(cross(ax, V));
+  float w = mix(g3.x, g3.y, u) * (0.35 + 1.5 * (1.0 - exp(-age * 0.8)) + age * 0.16); p += sd * position.y * 2.0 * w;
+  float dw = g3.y - g3.x; vQ = vec2(distance(g0.xyz, g2.xyz) * (abs(dw) < 0.01 ? u / g3.x : log(mix(g3.x, g3.y, u) / g3.x) / dw) / 9.0, position.y * 2.0);
+  vP = vec4(g3.w * exp(-age * 0.10) * pow(1.0 - dead, 1.3) * smoothstep(0.0, 0.05, now - u + 0.02), g2.w, age, dot(sd, uAtm[0].xyz)); 
+  vSun = uSunCol * 0.31831 * fxPhase(dot(-V, uAtm[0].xyz)); vFog = fogTerm(p); vec4 mv = viewMatrix * vec4(p, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv;
+}`;
+const TRAIL_F = NOISE_GLSL + /* glsl */`
+varying vec2 vQ; varying vec4 vP; varying float vZ; varying vec3 vSun; varying vec4 vFog;
+void main() {
+  float n = n3(vec3(vQ.x * 0.35, vQ.y * 0.16, vP.y * 7.0 + vP.z * 0.02)) * 0.6 + n3(vec3(vQ.x * 0.95, vQ.y * 0.45, vP.y * 3.0 - vP.z * 0.03)) * 0.4;
+  float y = vQ.y, d = 1.0 - y * y - (1.0 - n) * 1.15 * clamp(0.45 + vP.z * 0.35, 0.0, 1.25); if (d <= 0.0) discard;
+  float al = (1.0 - exp(-d * 3.2)) * vP.x * smoothstep(0.0, 0.05, d) * clamp((sceneZ() - vZ) / 4.0, 0.0, 1.0); if (al < 0.003) discard;
+  float lit = clamp(0.62 + 0.5 * y * vP.w + 0.35 * (n - 0.5), 0.1, 1.2); vec3 alb = vec3(0.50, 0.40, 0.32);
+  vec3 col = alb * (vSun * lit + uSkyCol * 0.85) + vec3(1.0, 0.42, 0.12) * 7.0 * exp(-vP.z * 7.0) * d;
+  gl_FragColor = vec4((col * vFog.a + vFog.rgb) * al, al);
+}`;
+function createTrails(N, U) {
+  const strip = new THREE.PlaneGeometry(1, 1, 48, 1), g = new THREE.InstancedBufferGeometry(); g.index = strip.index; g.attributes.position = strip.attributes.position;
+  const buf = new Float32Array(N * 16), ib = new THREE.InstancedInterleavedBuffer(buf, 16, 1); for (let i = 0; i < 4; i++) g.setAttribute('g' + i, new THREE.InterleavedBufferAttribute(ib, 4, i * 4)); g.instanceCount = N;
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'fxTrails', vertexShader: U.fog + LIGHT_GLSL + TRAIL_V, fragmentShader: U.fog + LIGHT_GLSL + DEPTH_GLSL + TRAIL_F, uniforms: U.uni, side: THREE.DoubleSide, ...PREMUL })); mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 8;
+  let head = 0, until = 0;
+  return { mesh, add(a, c, b, t0, fl, w0, w1, life, k) { const e = head * 16; head = (head + 1) % N; buf[e] = a.x; buf[e + 1] = a.y; buf[e + 2] = a.z; buf[e + 3] = t0; buf[e + 4] = c.x; buf[e + 5] = c.y; buf[e + 6] = c.z; buf[e + 7] = fl; buf[e + 8] = b.x; buf[e + 9] = b.y; buf[e + 10] = b.z; buf[e + 11] = rnd(); buf[e + 12] = w0; buf[e + 13] = w1; buf[e + 14] = life; buf[e + 15] = k; ib.needsUpdate = true; until = Math.max(until, t0 + fl + life); }, tick(t) { mesh.visible = t < until; } };
 }
 
 /* ------------------------------------------------------------------ raymarched volumes ------------- */
@@ -325,7 +358,7 @@ uniform vec4 uA;  // base xyz, height
 uniform vec4 uB;  // radius, strength, age, seed
 uniform vec4 uC2; // lean xz, extra
 uniform mat4 uVP; varying vec3 vW;
-float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float hash(vec2 p) { ivec2 q = ivec2(p) & 3; int a = q.x ^ q.y; return float(((a & 1) << 3) | ((q.y & 1) << 2) | (a & 2) | ((q.y & 2) >> 1)) / 16.0 + 0.03; } // 4x4 ordered, removed by the 4x4 tent in the composite
 #if KIND == 0 // dust devil
 float dens(vec3 q, bool fine) {
   float R = uB.x, H = uA.w, y = q.y / H; if (y > 1.0) return 0.0; y = max(y, 0.0);
@@ -334,10 +367,10 @@ float dens(vec3 q, bool fine) {
   float reach = max(rho * 1.9, R * 3.2 * exp(-q.y / (R * 0.5))); if (r > reach) return 0.0;
   float an = uTime * 1.9 - y * 9.0 + uB.w, c = cos(an), s = sin(an); vec2 pr = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
   float sc = 0.30 / R; vec3 c1 = vec3(pr.x, q.y * 0.42, pr.y) * sc * 0.55 + vec3(uB.w, -uTime * 0.13, 0.0);
-  float n = n3(c1); if (fine) n = n * 0.62 + n3(c1 * 2.7 + vec3(0.3, -uTime * 0.12, 0.1)) * 0.38;
+  float n = n3(c1); if (fine) n = n * 0.52 + n3(c1 * 2.7 + vec3(0.3, -uTime * 0.12, 0.1)) * 0.30 + n3(c1 * vec3(6.5, 4.0, 6.5) + vec3(0.7, -uTime * 0.25, 0.4)) * 0.18;
   float w = (r - rho * 0.80) / (rho * 0.42), wall = exp(-w * w) + 0.42 * (1.0 - smoothstep(0.0, rho, r));
-  float col = wall * smoothstep(0.24, 0.80, n + 0.10 * (1.0 - y)) * (1.0 - smoothstep(0.30, 1.0, y + (n - 0.5) * 0.5)) * mix(1.5, 0.35, pow(y, 0.5)) * R / rho * 0.5;
-  float sk = exp(-q.y / (R * 0.24)) * smoothstep(R * 2.9, R * 0.5, r + (n - 0.5) * R * 2.4) * smoothstep(0.25, 0.75, n + 0.12) * 1.15;
+  float col = wall * smoothstep(0.30, 0.66, n + 0.06 * (1.0 - y)) * (1.0 - smoothstep(0.30, 1.0, y + (n - 0.5) * 0.5)) * mix(1.5, 0.35, pow(y, 0.5)) * R / rho * 0.5;
+  float sk = exp(-q.y / (R * (0.12 + 0.5 * n * n))) * smoothstep(R * 2.9, R * 0.5, r + (n - 0.5) * R * 2.8) * smoothstep(0.30, 0.62, n + 0.06) * 1.5;
   return (col + sk) * 0.62 / R;
 }
 #elif KIND == 1 // landing: radial sheet and rolling rim
@@ -345,7 +378,7 @@ float dens(vec3 q, bool fine) {
   float r = length(q.xz), F = uB.x, S = uB.y; vec2 d = q.xz / max(r, 0.05);
   if (r > F * 1.25 || q.y < -1.0) return 0.0; float y = max(q.y, 0.0);
   float hs = 0.35 + r * 0.055; float str = n3(vec3(d * 1.35, r * 0.022 - uTime * 0.95) + uB.w); str = str * 0.6 + 0.4 * n3(vec3(d * 3.4, r * 0.05 - uTime * 1.7));
-  float jet = exp(-y / hs) * smoothstep(0.30, 0.78, str) * smoothstep(1.2, 4.5, r) * smoothstep(F, F * 0.55, r) * uC2.z * 0.5;
+  float jet = exp(-y / hs) * smoothstep(0.30, 0.78, str) * smoothstep(1.2, 4.5, r) * smoothstep(F, F * 0.55, r) * uC2.z * 1.1;
   vec3 c = vec3(q.x - d.x * uTime * 2.2, y * 1.25 - uTime * 0.7, q.z - d.y * uTime * 2.2) * 0.028; float n = n3(c + uB.w); if (fine) n = n * 0.6 + 0.4 * n3(c * 2.6 + 0.37);
   float rimR = F * 0.74, rimH = uA.w * (0.30 + 0.55 * n), k = (r - rimR) / (F * 0.30);
   float rim = exp(-k * k) * smoothstep(rimH, rimH * 0.25, y) * smoothstep(0.32, 0.68, n + 0.05);
@@ -361,7 +394,7 @@ void main() {
   float a = dot(rd.xz, rd.xz), b = dot(o.xz, rd.xz), c = dot(o.xz, o.xz) - RB * RB, disc = b * b - a * c; if (disc <= 0.0) discard; disc = sqrt(disc);
   float t0 = (-b - disc) / a, t1 = (-b + disc) / a; float ya = (-3.0 - o.y) / rd.y, yb = (uA.w - o.y) / rd.y;
   t0 = max(max(t0, min(ya, yb)), 0.3); t1 = min(min(t1, max(ya, yb)), tScene); if (t1 <= t0) discard;
-  float dt = (t1 - t0) / float(STEPS), t = t0 + dt * hash(gl_FragCoord.xy + 5.588 * mod(uFrame, 64.0)), T = 1.0; vec3 L = uAtm[0].xyz, acc = vec3(0.0);
+  float dt = (t1 - t0) / float(STEPS), t = t0 + dt * fract(hash(gl_FragCoord.xy) + 0.618034 * mod(uFrame, 64.0)), T = 1.0; vec3 L = uAtm[0].xyz, acc = vec3(0.0);
   vec3 alb = vec3(${DUST.map(x => (x * 1.05).toFixed(3))}); float ph = fxPhase(dot(rd, L)); float ls = uB.x * 0.7;
   float near = 0.0;
   for (int i = 0; i < STEPS; i++) {
@@ -385,7 +418,7 @@ void main() {
   vec3 ro = cameraPosition, rd = normalize(vW - ro); float zsc = -(viewMatrix * vec4(rd, 0.0)).z, tScene = sceneZ() / max(zsc, 1e-3);
   vec3 o = ro - uA.xyz; float RB = uC2.w; float a = dot(rd.xz, rd.xz), b = dot(o.xz, rd.xz), c = dot(o.xz, o.xz) - RB * RB, disc = b * b - a * c; if (disc <= 0.0) discard; disc = sqrt(disc);
   float t0 = max((-b - disc) / a, 0.1), t1 = (-b + disc) / a, ya = -o.y / rd.y, yb = (-uA.w - o.y) / rd.y; t0 = max(t0, min(ya, yb)); t1 = min(min(t1, max(ya, yb)), tScene); if (t1 <= t0) discard;
-  float dt = (t1 - t0) / 26.0, t = t0 + dt * fract(52.98 * fract(dot(gl_FragCoord.xy + 5.588 * mod(uFrame, 64.0), vec2(0.0671, 0.00584)))); vec3 acc = vec3(0.0); float rn = uB.z;
+  float dt = (t1 - t0) / 26.0, t = t0 + dt * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))) + 0.618034 * mod(uFrame, 64.0)); vec3 acc = vec3(0.0); float rn = uB.z;
   for (int i = 0; i < 26; i++) {
     vec3 q = o + rd * t; float y = -q.y; 
     for (float k = 0.0; k < 4.0; k++) { if (k >= uB.w) break; float an = k * 1.5708 + 0.7854; vec2 e = uB.w < 1.5 ? vec2(0.0) : vec2(cos(an), sin(an)) * uB.x; vec2 p = q.xz - e * (1.0 + y * 0.03);
@@ -403,12 +436,12 @@ const AIR_F = NOISE_GLSL + /* glsl */`
 uniform mat4 uInvProj, uCamW; uniform vec4 uAir; // streamers, storm, ice, wind speed
 uniform vec3 uSOff; uniform vec4 uWDir; uniform sampler2D tStr; uniform highp sampler2D tH; uniform vec4 uHB; uniform vec4 uDev[3], uDev2[3];
 varying vec2 vUv;
-float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float hash(vec2 p) { ivec2 q = ivec2(p) & 3; int a = q.x ^ q.y; return float(((a & 1) << 3) | ((q.y & 1) << 2) | (a & 2) | ((q.y & 2) >> 1)) / 16.0 + 0.03; } // 4x4 ordered, removed by the 4x4 tent in the composite
 float gh(vec2 xz, float def) { vec2 u = (xz - uHB.xy) / uHB.z; vec2 e = abs(u - 0.5); return max(e.x, e.y) > 0.485 ? def : texture2D(tH, u).r; }
 void main() {
   vec4 vp = uInvProj * vec4(vUv * 2.0 - 1.0, 0.5, 1.0); vec3 vd = vp.xyz / vp.w; float sc = 1.0 / -vd.z; vd *= sc;
   float zS = sceneZ(); vec3 rd = mat3(uCamW) * vd; float len = length(rd); rd /= len; float tS = zS * len; vec3 ro = cameraPosition, P = ro + rd * tS;
-  float j = hash(gl_FragCoord.xy + 5.588 * mod(uFrame, 64.0)); vec3 L = uAtm[0].xyz; float ph = fxPhase(dot(rd, L)); vec3 alb = vec3(${DUST.map(x => x.toFixed(3))});
+  float j = fract(hash(gl_FragCoord.xy) + 0.618034 * mod(uFrame, 64.0)); vec3 L = uAtm[0].xyz; float ph = fxPhase(dot(rd, L)); vec3 alb = vec3(${DUST.map(x => x.toFixed(3))});
   vec3 acc = vec3(0.0); float T = 1.0;
   bool ground = zS < 9e5; float dark = 0.0;
   if (ground) for (int i = 0; i < 3; i++) if (uDev2[i].x > 0.0) { // soft shade under dust devils
@@ -418,16 +451,16 @@ void main() {
     float g0 = gh(P.xz, P.y), hP = P.y - g0; float mu = max(-rd.y, 0.015); vec2 wd = uWDir.xy; float H = 0.05 + 0.13 * uAir.x; float tau = 0.0, prev = 0.0;
     if (hP < 1.6) {
       for (int k = 0; k < 6; k++) {
-        float hh = H * 0.28 * pow(1.75, float(k) + j) - H * 0.25; float s = min(hh / mu, 1.2 + 0.05 * tS) ; vec3 q = P - rd * s; float ds = max(s - prev, 0.0); prev = s; if (s > tS) break;
-        float h = max(q.y - gh(q.xz, g0 + (hP + mu * s)), 0.0); 
+        float hh = H * 0.28 * pow(1.75, float(k) + 0.35 * j) - H * 0.25; float s = min(hh / mu, 1.2 + 0.05 * tS) ; vec3 q = P - rd * s; float ds = max(s - prev, 0.0); prev = s; if (s > tS) break;
+        float h = max(q.y - gh(q.xz, g0), 0.0);
         vec2 u = vec2(dot(q.xz, wd), dot(q.xz, vec2(-wd.y, wd.x)));
-        float lod = clamp(log2(tS * 0.05), 0.0, 5.0);
+        float lod = clamp(log2(tS * 0.12), 0.0, 5.0);
         float n = textureLod(tStr, vec2(u.x / 17.0 - uSOff.x, u.y / 6.5 + 0.02 * sin(uTime * 0.5 + u.x * 0.15)), lod).r;
         float n2 = textureLod(tStr, vec2(u.x / 41.0 - uSOff.y + 0.31, u.y / 15.0 + 0.57), max(lod - 1.0, 0.0)).r, gust = textureLod(tStr, vec2(u.x / 160.0 - uSOff.z, u.y / 90.0), 2.0).r;
-        float d = (n * 0.75 + n2 * 0.6) * smoothstep(0.02, 0.40, gust + uAir.x * 0.55 - 0.12) * exp(-h / (H * (0.5 + n2)));
+        float d = (n * n * 2.2 + n2 * 0.55) * smoothstep(0.04, 0.42, gust + uAir.x * 0.6 - 0.16) * exp(-h / (H * (0.5 + n2)));
         tau += d * min(ds, 1.5);
       }
-      tau *= uAir.x * mix(2.6, 1.5, smoothstep(3.0, 40.0, tS)) * smoothstep(0.4, 2.5, tS) * smoothstep(1.6, 0.3, hP); float al = (1.0 - exp(-tau)) * 0.82;
+      tau *= uAir.x * mix(8.0, 4.5, smoothstep(3.0, 60.0, tS)) * smoothstep(0.4, 2.5, tS) * (1.0 - 0.75 * smoothstep(50.0, 200.0, tS)) * smoothstep(1.6, 0.3, hP); float al = (1.0 - exp(-tau)) * 0.82;
       float sh = fxShadow(P + L * 0.1); vec4 f = fogTerm(P);
       vec3 col = alb * (uSunCol * 0.31831 * sh * (0.55 + 0.45 * ph) + uSkyCol * 0.95); acc += T * al * (col * f.a + f.rgb); T *= 1.0 - al;
     }
@@ -439,16 +472,17 @@ void main() {
     for (int i = 0; i < STEPS; i++) {
       if (t > far) break; vec3 q = ro + rd * t; float dl = t - tp; tp = t; float h = max(q.y - gh(q.xz, ro.y - 1.8), 0.0);
       vec3 u = vec3(dot(q.xz, uWDir.xy), q.y, dot(q.xz, vec2(-uWDir.y, uWDir.x)));
-      float n = n3(vec3(u.x / 46.0 - uSOff.x * 0.38, u.y / 17.0 + 0.1 * sin(uTime * 0.2), u.z / 24.0)); float m = n3(vec3(u.x / 15.0 - uSOff.x * 1.18, u.y / 6.5, u.z / 7.5) + 0.4 * n);
-      float d = smoothstep(0.42, 0.86, n * 0.68 + m * 0.42) * (0.30 + 1.4 * exp(-h / 2.6)) * uAir.y * uAir.y * 0.115;
-      float s = 1.0 - exp(-d * max(dl, 0.0)); float lum = 0.86 + 0.42 * (n - 0.35) - 0.20 * exp(-h / 3.0);
+      dl = max(dl, 0.0); float n = n3(vec3(u.x / 46.0 - uSOff.x * 0.38, u.y / 17.0 + 0.1 * sin(uTime * 0.2), u.z / 24.0)); float m = n3(vec3(u.x / 15.0 - uSOff.x * 1.18, u.y / 6.5, u.z / 7.5) + 0.4 * n); m = mix(m, 0.46, smoothstep(2.0, 7.0, dl)); n = mix(n, 0.45, smoothstep(9.0, 26.0, dl));
+      float d = smoothstep(0.42, 0.86, n * 0.68 + m * 0.42) * (0.30 + 1.4 * exp(-h / 2.6)) * uAir.y * uAir.y * 0.17;
+      float s = 1.0 - exp(-d * dl); float lum = 0.84 + 1.1 * (n * 0.6 + m * 0.4 - 0.45) - 0.18 * exp(-h / 3.0);
       acc2 += T2 * s * (fogc * lum * 1.12 + alb * uSunCol * 0.31831 * 0.5 * ph * fxShadow(q)); T2 *= 1.0 - s; t *= k;
     }
     acc = acc2 + T2 * acc; T *= T2;
   }
   if (uAir.z > 0.01) { // morning ice fog hugging the ground
-    float far = min(tS, 400.0), od = 0.0; for (int i = 0; i < 6; i++) { float t = far * (float(i) + j) / 6.0; vec3 q = ro + rd * t; float h = max(q.y - gh(q.xz, min(ro.y - 1.7, ro.y + rd.y * far)), 0.0); od += exp(-h / 1.3) * smoothstep(0.35, 0.8, n3(vec3(q.x - uTime * 0.25, h * 6.0, q.z) / 90.0)) * far / 6.0; }
-    float al = (1.0 - exp(-od * 0.006 * uAir.z)); vec3 col = vec3(0.86, 0.93, 1.0) * (uSunCol * 0.31831 * (0.3 + ph * 0.6) + uSkyCol); acc = al * col + (1.0 - al) * acc; T *= 1.0 - al;
+    float far = min(tS, 500.0), h0 = max(ro.y - gh(ro.xz, ro.y - 1.8), 0.0), h1 = ground && tS < 500.0 ? max(P.y - gh(P.xz, P.y), 0.0) : max(h0 + rd.y * far, 0.0), dh = (h1 - h0) / 1.1;
+    float od = far * (abs(dh) < 0.01 ? exp(-h0 / 1.1) : (exp(-h0 / 1.1) - exp(-h1 / 1.1)) / dh), nn = 0.0; for (int i = 0; i < 3; i++) { vec3 q = ro + rd * far * (float(i) + 0.4) / 3.0; nn += smoothstep(0.30, 0.75, n3(vec3(q.x - uTime * 0.25, uTime * 0.4, q.z) / 110.0)) / 3.0; } od *= nn;
+    float al = 0.7 * (1.0 - exp(-od * 0.0045 * uAir.z)); vec3 col = vec3(0.86, 0.93, 1.0) * (uSunCol * 0.31831 * (0.3 + ph * 0.6) + uSkyCol); acc = al * col + (1.0 - al) * acc; T *= 1.0 - al;
   }
   dark = min(dark, 0.6); gl_FragColor = vec4(acc, 1.0 - T * (1.0 - dark));
 }`;
@@ -474,14 +508,14 @@ export async function createFx(G) {
   };
   const U = { uni, fog: `uniform float uFrame;\n` + fogGLSL };
 
-  const sprites = createSprites(tier.sprites, U), grains = createGrains(tier.grains, U), streaks = createStreaks(40);
+  const sprites = createSprites(tier.sprites, U), grains = createGrains(tier.grains, U), streaks = createStreaks(40), trails = createTrails(24, U);
   const motes = createAmbient(0, tier.motes, U), salt = createAmbient(1, tier.salt, U), blow = createAmbient(2, tier.storm, U);
   scene.add(grains.mesh, motes.mesh, salt.mesh, blow.mesh, streaks.mesh);
   const light = new THREE.PointLight(0xffd9b0, 0, 14, 2); light.name = 'fxLight'; light.castShadow = false; scene.add(light); // always present so programs never recompile
   let lightI = 0, lightDecay = 8;
 
   /* --- soft scene */
-  const soft = new THREE.Scene(); soft.matrixWorldAutoUpdate = true; soft.add(sprites.mesh); sprites.mesh.renderOrder = 10;
+  const soft = new THREE.Scene(); soft.matrixWorldAutoUpdate = true; soft.add(sprites.mesh, trails.mesh); sprites.mesh.renderOrder = 10;
   const box = new THREE.BoxGeometry(1, 1, 1);
   const volMat = (kind, frag = VOL_F) => new THREE.ShaderMaterial({ name: 'fxVol' + kind, defines: { KIND: kind, STEPS: tier.vol }, vertexShader: VOL_V, fragmentShader: U.fog + LIGHT_GLSL + DEPTH_GLSL + frag, uniforms: { ...uni, uA: { value: new THREE.Vector4() }, uB: { value: new THREE.Vector4() }, uC2: { value: new THREE.Vector4() } }, side: THREE.BackSide, ...PREMUL });
   const volMesh = (kind, frag) => { const m = new THREE.Mesh(box, volMat(kind, frag)); m.visible = false; m.frustumCulled = true; soft.add(m); return m; };
@@ -490,7 +524,7 @@ export async function createFx(G) {
   const airU = { ...uni, uInvProj: { value: new THREE.Matrix4() }, uCamW: { value: new THREE.Matrix4() }, uAir: { value: new THREE.Vector4() }, uSOff: { value: new V3() }, uWDir: { value: new THREE.Vector4(1, 0, 0, 0) }, uDev: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uDev2: { value: [0, 1, 2].map(() => new THREE.Vector4()) } };
   const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   const air = new THREE.Mesh(tri, new THREE.ShaderMaterial({ name: 'fxAir', defines: { STEPS: tier.steps }, vertexShader: FS_V, fragmentShader: U.fog + LIGHT_GLSL + DEPTH_GLSL + AIR_F, uniforms: airU, ...PREMUL })); air.frustumCulled = false; air.renderOrder = 0; soft.add(air);
-  const comp = new THREE.Mesh(tri, new THREE.ShaderMaterial({ name: 'fxComposite', vertexShader: FS_V, fragmentShader: 'uniform sampler2D tFx; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tFx, vUv); if (gl_FragColor.a + gl_FragColor.r + gl_FragColor.b < 0.0005) discard; }', uniforms: { tFx: { value: null } }, ...INSCENE, depthTest: false })); comp.frustumCulled = false;
+  const comp = new THREE.Mesh(tri, new THREE.ShaderMaterial({ name: 'fxComposite', vertexShader: FS_V, fragmentShader: 'uniform sampler2D tFx; uniform vec3 uBlur; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tFx, vUv); if (uBlur.z > 0.0) { vec2 o = uBlur.xy; vec4 b = vec4(0.0); for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) b += texture2D(tFx, vUv + (vec2(x, y) * 2.0 - 1.0) * o); b *= 0.25; gl_FragColor = mix(gl_FragColor, b, uBlur.z); } if (gl_FragColor.a + gl_FragColor.r + gl_FragColor.b < 0.0005) discard; }', uniforms: { tFx: { value: null }, uBlur: { value: new V3() } }, ...INSCENE, depthTest: false })); comp.frustumCulled = false;
   const compScene = new THREE.Scene(); compScene.add(comp); const compCam = new THREE.Camera();
   let rt = null, renderedAt = -9, fallback = false; const size = new THREE.Vector2(), prevClear = new THREE.Color();
 
@@ -510,8 +544,8 @@ export async function createFx(G) {
     step(p, d, v, k, o) {
       const s = SURF[o.surface ?? (p.y > floorY(p) + .2 ? 'metal' : T()?.surface?.(p.x, p.z)) ?? 'sand'] ?? .8, g = floorY(p); if (s < .1) return;
       const n = s > .7 ? 3 : 2;
-      for (let i = 0; i < n; i++) { const f = rr(.15, .7), q = puff(p.x + rs(.07), g + .05, p.z + rs(.07), d.x * f * k + rs(.28), rr(.10, .34) * k, d.z * f * k + rs(.28), rr(.16, .24) * k, rr(.55, .95) * k, rr(1.1, 2.1), .30 * s * Math.min(k, 1.4), g); q.drag = 2.2; q.settle = .10; q.wind = .28; q.f0 = rr(3, 9); P.emit(); }
-      for (let i = 0; i < 3 * s; i++) { const a = rnd() * TAU, q = puff(p.x + Math.cos(a) * .1, g + .03, p.z + Math.sin(a) * .1, Math.cos(a) * rr(.4, .8), .06, Math.sin(a) * rr(.4, .8), .13 * k, rr(.4, .6) * k, rr(.7, 1.3), .26 * s, g); q.squash = .5; q.rot = rs(.3); q.drag = 3.5; q.wind = .15; P.emit(); }
+      for (let i = 0; i < n; i++) { const f = rr(.15, .7), q = puff(p.x + rs(.07), g + .05, p.z + rs(.07), d.x * f * k + rs(.28), rr(.10, .34) * k, d.z * f * k + rs(.28), rr(.16, .24) * k, rr(.55, .95) * k, rr(1.3, 2.4), .55 * s * Math.min(k, 1.4), g); q.drag = 2.2; q.settle = .10; q.wind = .28; q.f0 = rr(3, 9); P.emit(); }
+      for (let i = 0; i < 3 * s; i++) { const a = rnd() * TAU, q = puff(p.x + Math.cos(a) * .1, g + .03, p.z + Math.sin(a) * .1, Math.cos(a) * rr(.4, .8), .06, Math.sin(a) * rr(.4, .8), .13 * k, rr(.4, .6) * k, rr(.8, 1.5), .42 * s, g); q.squash = .5; q.rot = rs(.3); q.drag = 3.5; q.wind = .15; P.emit(); }
       const m = (o.count ?? 20) * s * k | 0;
       for (let i = 0; i < m; i++) { const a = rnd() * TAU, sp = rr(.2, .75) * k, f = rr(.2, 1.15) * k; grains.emit(time + rr(0, .05), p.x + Math.cos(a) * .09, g + .01, p.z + Math.sin(a) * .09, Math.cos(a) * sp + d.x * f, rr(.35, 1.35) * k, Math.sin(a) * sp + d.z * f, rr(.0025, .0075), g, rr(.8, 1.7), 0, SAND, rr(.55, 1.35)); }
     },
@@ -527,8 +561,8 @@ export async function createFx(G) {
       const m = 5 * k | 0; for (let i = 0; i < m; i++) grains.emit(time, p.x + rs(.1), p.y + .02, p.z + rs(.1), v.x * rr(.4, 1) + rs(.5), v.y + rr(.4, 1.6), v.z * rr(.4, 1) + rs(.5), rr(.003, .009), g, rr(.8, 1.8), 0, SAND, rr(.6, 1.3));
     },
     sift(p, d, v, k, o) { // dust sheeting off a panel or a glove
-      const g = floorY(p); for (let i = 0; i < 3; i++) { const q = puff(p.x + rs(.3 * k), p.y + rs(.05), p.z + rs(.3 * k), v.x + d.x * .5 + rs(.25), v.y - .1, v.z + d.z * .5 + rs(.25), .2 * k, rr(.7, 1.1) * k, rr(1.4, 2.4), .24, g); q.settle = .35; q.drag = 1.3; q.wind = .5; P.emit(); }
-      for (let i = 0; i < 26 * k; i++) grains.emit(time + rr(0, .35), p.x + rs(.35 * k), p.y + rs(.04), p.z + rs(.35 * k), v.x + d.x * rr(.1, .8) + rs(.2), rs(.15), v.z + d.z * rr(.1, .8) + rs(.2), rr(.002, .005), g, 2.4, 0, DUST, rr(.6, 1.1));
+      const g = floorY(p); for (let i = 0; i < 3; i++) { const q = puff(p.x + rs(.3 * k), p.y + rs(.05), p.z + rs(.3 * k), v.x + d.x * .5 + rs(.25), v.y - .1, v.z + d.z * .5 + rs(.25), .3 * k, rr(.9, 1.4) * k, rr(1.6, 2.8), .5, g); q.f0 = 12; q.settle = .35; q.drag = 1.3; q.wind = .5; P.emit(); }
+      for (let i = 0; i < 44 * k; i++) grains.emit(time + rr(0, .35), p.x + rs(.35 * k), p.y + rs(.04), p.z + rs(.35 * k), v.x + d.x * rr(.1, .8) + rs(.2), rs(.15), v.z + d.z * rr(.1, .8) + rs(.2), rr(.002, .005), g, 2.4, 0, DUST, rr(.6, 1.1));
     },
     drill(p, d, v, k, o) {
       const g = floorY(p); for (let i = 0; i < 2; i++) { cone(d, .5, t1); const sp = rr(.5, 1.3) * k, q = puff(p.x, p.y + .02, p.z, t1.x * sp, t1.y * sp, t1.z * sp, .09 * k, rr(.6, 1.1) * k, rr(1.1, 2.1), .38, g); q.drag = 1.9; q.settle = .12; q.wind = .4; P.emit(); }
@@ -536,7 +570,7 @@ export async function createFx(G) {
     },
     sparks(p, d, v, k, o) {
       const g = floorY(p), n = o.count ?? 34; for (let i = 0; i < n; i++) { cone(d, .85, t1); const sp = rr(.6, 4.6) * k * (rnd() < .2 ? 1.5 : 1); grains.emit(time + rr(0, .05), p.x, p.y, p.z, t1.x * sp, t1.y * sp, t1.z * sp, rr(.0022, .0045), g, rr(.25, 1.15), 2, DUST); }
-      const q = puff(p.x, p.y, p.z, d.x * .3, .25, d.z * .3, .08 * k, .5 * k, 1.3, .10, g); q.col = [.7, .7, .72]; P.emit(); flash(p, rr(9, 22) * k, 1, .82, .62, 16, 11);
+      const q = puff(p.x, p.y, p.z, d.x * .3, .25, d.z * .3, .08 * k, .5 * k, 1.3, .10, g); q.col = [.7, .7, .72]; P.emit(); flash(p, rr(2, 7) * k, 1, .82, .62, 16, 11);
     },
     vent(p, d, v, k, o) { // moist air expanding into 6 mbar: a wide straight cone of ice crystals
       const g = floorY(p); for (let i = 0; i < 3; i++) { cone(d, .22, t1); const sp = rr(3.2, 6) * k, q = puff(p.x + t1.x * .05, p.y + t1.y * .05, p.z + t1.z * .05, t1.x * sp, t1.y * sp, t1.z * sp, .05 * k, rr(.8, 1.5) * k, rr(.45, .95), .24, g); q.col = ICE; q.drag = 2.1; q.wind = .3; q.pw = 1.8; q.f0 = 10; P.emit(); }
@@ -546,7 +580,7 @@ export async function createFx(G) {
     impact(p, d, v, k, o) {
       const g = floorY(p), n = 16;
       for (let i = 0; i < n; i++) { const a = (i + rnd()) / n * TAU, sp = rr(1.4, 3.4) * k, q = puff(p.x + Math.cos(a) * .2 * k, g + .15 * k, p.z + Math.sin(a) * .2 * k, Math.cos(a) * sp, rr(.3, 1.6) * k, Math.sin(a) * sp, .5 * k, rr(2.2, 3.8) * k, rr(2.6, 5), .5, g); q.atlas = i & 1; q.drag = 1.6; q.settle = .12; q.wind = .35; P.emit(); }
-      for (let i = 0; i < 7; i++) { const q = puff(p.x + rs(.2 * k), g + .3 * k, p.z + rs(.2 * k), rs(.6 * k), rr(2.5, 7) * k, rs(.6 * k), .4 * k, rr(1.7, 3) * k, rr(2.4, 4.4), .55, g); q.atlas = i & 1; q.drag = 1.5; q.settle = .5; q.wind = .35; P.emit(); }
+      for (let i = 0; i < 16; i++) { const h = i / 15, q = puff(p.x + rs(.2 * k), g + (.2 + h * .5) * k, p.z + rs(.2 * k), rs(1.1 * k), (.8 + h * 6.4 + rs(.4)) * k, rs(1.1 * k), .9 * k, rr(2.8, 4.4) * k * (1 - .25 * h), rr(2.6, 4.8), .55 * (1 - .35 * h), g); q.f0 = rr(8, 20); q.atlas = i & 1; q.drag = 1.5; q.settle = .5; q.wind = .35; P.emit(); }
       const m = o.count ?? 130; for (let i = 0; i < m; i++) { const a = rnd() * TAU, sp = rr(1, 4.6) * k, el = rr(.7, 1.6), r = rnd(); grains.emit(time + rr(0, .05), p.x, g + .02, p.z, Math.cos(a) * sp, sp * el, Math.sin(a) * sp, r < .15 ? rr(.02, .055) * k : rr(.004, .014), g, rr(1.8, 5), r < .3 ? 1 : 0, r < .3 ? ROCK : SAND, rr(.6, 1.4)); }
     },
     debris(p, d, v, k, o) { const g = floorY(p), n = o.count ?? 24; for (let i = 0; i < n; i++) { cone(d, .8, t1); const sp = rr(.6, 3.4) * k; grains.emit(time + rr(0, .04), p.x, p.y, p.z, v.x + t1.x * sp, v.y + t1.y * sp, v.z + t1.z * sp, rr(.008, .035) * k, g, rr(1.5, 4), 1, o.color ?? ROCK, rr(.8, 1.8)); } },
@@ -613,22 +647,23 @@ export async function createFx(G) {
   function airburst(pos, o = {}) {
     const p = new V3().copy(pos), dist = p.distanceTo(G.camera.position), k = o.scale ?? clamp(dist / 1400, .25, 3), dir = new V3().copy(o.dir ?? new V3(-.75, -.42, .3)).normalize();
     const g0 = o.target ? new V3().copy(o.target) : new V3(G.player?.pos.x ?? 0, 0, G.player?.pos.z ?? 0), frags = [];
-    for (let i = 0; i < 22; i++) { // fragments aimed at the ground around the station
-      const a = rnd() * TAU, r = (i < 9 ? rr(14, 60) : rr(70, 380)), tx = g0.x + Math.cos(a) * r, tz = g0.z + Math.sin(a) * r, to = new V3(tx, gy(tx, tz), tz), fl = rr(1.7, 3.2) + i * .05; frags.push({ from: p, to, t0: .05 + rnd() * .35, fl, hit: false, w: rr(.7, 1.6), smoke: 0, bow: new V3(rs(1), rnd() * .7, rs(1)).multiplyScalar(dist * .10), k: i < 9 ? rr(.7, 1.5) : rr(1.2, 2.8), seed: rnd() }); }
-    ab = { p, dir, k, dist, t: 0, entry: o.entry ?? 1.7, frags, flashed: false, boomed: false, impacted: false, trail: 0, boomDelay: Math.min(dist / 240, 3.2) }; G.events.emit('fx:airburst', { phase: 'entry', pos: p }); G.audio?.play?.('meteor_entry', { vol: .8 }); return ab;
+    for (let i = 0; i < 16; i++) { // fragments aimed at the ground around the station
+      const a = rnd() * TAU, r = (i < 7 ? rr(16, 60) : rr(70, 380)), tx = g0.x + Math.cos(a) * r, tz = g0.z + Math.sin(a) * r, to = new V3(tx, gy(tx, tz), tz), fl = rr(1.7, 3.2) + i * .05; frags.push({ from: p, to, t0: .05 + rnd() * .35, fl, hit: false, w: rr(.7, 1.6), smoke: 0, bow: new V3(rs(1), rnd() * .7, rs(1)).multiplyScalar(dist * .10), k: i < 7 ? rr(.7, 1.5) : rr(1.2, 2.8), seed: rnd() }); }
+    ab = { p, dir, k, dist, t: 0, entry: o.entry ?? 1.7, frags, flashed: false, boomed: false, impacted: false, trail: 0, boomDelay: Math.min(dist / 240, 3.2) };
+    { const L = 5200 * k; t1.copy(p).addScaledVector(dir, -L); t2.copy(p).lerp(t1, .5); trails.add(t1, t2, p, time, ab.entry, 7 * k, 26 * k, 26, .85); for (const f of frags) { f.ctl = new V3().copy(p).lerp(f.to, .5).add(f.bow); trails.add(p, f.ctl, f.to, time + ab.entry + f.t0, f.fl, 7 * k * f.w, 1.1 * f.w, rr(9, 15), .8); } } G.events.emit('fx:airburst', { phase: 'entry', pos: p }); G.audio?.play?.('meteor_entry', { vol: .8 }); return ab;
   }
-  const bez = (f, s, out) => { const a = 1 - s; out.copy(f.from).multiplyScalar(a * a).addScaledVector(mT.copy(f.from).lerp(f.to, .5).add(f.bow), 2 * a * s).addScaledVector(f.to, s * s); return out; };
+  const bez = (f, s, out) => { const a = 1 - s; out.copy(f.from).multiplyScalar(a * a).addScaledVector(f.ctl, 2 * a * s).addScaledVector(f.to, s * s); return out; };
   function runAirburst(dt) {
     const A = ab; if (!A) return; A.t += dt; const te = A.t - A.entry, K = A.k, sky = G.sky;
     if (te < 0) { // incoming
       const L = 5200 * K, s = -te / A.entry; mH.copy(A.p).addScaledVector(A.dir, -L * s); t2.copy(mH).addScaledVector(A.dir, -Math.min(900 * K * (.4 + (1 - s)), L * (1 - s) + 50)); const I = 14 * Math.pow(1 - s, 1.5) + 1; streaks.add(mH, t2, 16 * K, I * 3, 1, .82, .62, .3); streaks.add(mH, t1.copy(mH).lerp(t2, .3), 46 * K, I * .5, 1, .55, .3, .6);
       flash(mH, .5 * (1 - s), 1, .85, .7, 6, 0);
-      A.trail += dt * 34; while (A.trail > 1) { A.trail--; const q = puff(mH.x + rs(8 * K), mH.y + rs(8 * K), mH.z + rs(8 * K), rs(5), rs(5), rs(5), 20 * K, rr(75, 130) * K, rr(7, 13), .30, -1e5); q.atlas = 1; q.col = [.62, .52, .43]; q.glow = 2.5 * (1 - s); q.drag = .3; q.wind = 1; q.pw = 1.1; P.emit(); }
+      A.trail += dt * 26; while (A.trail > 1) { A.trail--; const q = puff(mH.x + rs(8 * K), mH.y + rs(8 * K), mH.z + rs(8 * K), rs(5), rs(5), rs(5), 16 * K, rr(50, 80) * K, rr(2, 4), .25, -1e5); q.atlas = 1; q.col = SMOKE; q.glow = 5 * (1 - s); q.drag = .3; q.wind = 1; q.pw = 1.1; P.emit(); }
       return;
     }
     if (!A.flashed) {
-      A.flashed = true; G.events.emit('fx:airburst', { phase: 'flash', pos: A.p }); sky?.flash?.({ dir: t1.copy(A.p).sub(G.camera.position), color: 0xffe2bd, intensity: 16, duration: 1.5, sharp: 5 }); flash(A.p, 7, 1, .84, .66, 2.4, 0);
-      for (let i = 0; i < 46; i++) { t1.set(rs(1), rs(1), rs(1)).normalize(); const sp = rr(25, 150) * K, q = puff(A.p.x + t1.x * 14 * K, A.p.y + t1.y * 14 * K, A.p.z + t1.z * 14 * K, t1.x * sp + A.dir.x * 90 * K, t1.y * sp + A.dir.y * 60 * K, t1.z * sp + A.dir.z * 90 * K, rr(26, 50) * K, rr(120, 230) * K, rr(8, 17), .62, -1e5); q.atlas = i % 3 ? 1 : 0; q.col = i % 4 ? [.50, .41, .34] : DUST; q.glow = rr(10, 34); q.drag = 1.5; q.wind = 1.2; q.pw = .9; q.settle = 1.2; P.emit(); }
+      A.flashed = true; G.events.emit('fx:airburst', { phase: 'flash', pos: A.p }); sky?.flash?.({ dir: t1.copy(A.p).sub(G.camera.position), color: 0xffe2bd, intensity: 16, duration: 1.5, sharp: 5 }); sky?.flash?.({ dir: t1, color: 0xfff0dc, intensity: 90, duration: .55, sharp: 900 }); flash(A.p, 7, 1, .84, .66, 2.4, 0);
+      for (let i = 0; i < 64; i++) { t1.set(rs(1), rs(1), rs(1)).normalize(); const sp = Math.pow(rnd(), .7) * 230 * K, q = puff(A.p.x + t1.x * 20 * K, A.p.y + t1.y * 20 * K, A.p.z + t1.z * 20 * K, t1.x * sp + A.dir.x * 130 * K * rnd(), t1.y * sp + A.dir.y * 90 * K * rnd(), t1.z * sp + A.dir.z * 130 * K * rnd(), rr(60, 110) * K, rr(190, 330) * K, rr(8, 19), .5, -1e5); q.f0 = rr(10, 24); q.atlas = i % 3 ? 1 : 0; q.col = i % 4 ? SMOKE : DUST; q.glow = rr(6, 40); q.drag = 1.5; q.wind = 1.2; q.pw = .9; q.settle = 1.2; P.emit(); }
     }
     if (te < .5) { t2.copy(A.p).addScaledVector(A.dir, -900 * K * (1 - te * 2)); streaks.add(A.p, t2, 60 * K * (1 - te), 60 * (1 - te * 2), 1, .84, .66, .3); }
     if (!A.boomed && te > A.boomDelay) { A.boomed = true; G.events.emit('fx:airburst', { phase: 'boom', pos: A.p }); G.audio?.play?.('airburst', { vol: 1 }); }
@@ -636,7 +671,7 @@ export async function createFx(G) {
     for (const f of A.frags) {
       const s = (te - f.t0) / f.fl; if (s < 0) { live = true; continue; }
       if (s < 1) { live = true; const e = s * (1.35 - .35 * s); bez(f, e, mH); bez(f, Math.max(e - .075, 0), t2); const I = (1 - s * .55) * 9; streaks.add(mH, t2, f.w * lerp(5 * K, .5, s), I * 2.2, 1, .62 - .2 * s, .34 - .2 * s, f.seed);
-        f.smoke += dt * 17; while (f.smoke > 1) { f.smoke--; const w = lerp(7 * K, 1.2, s) * f.w, q = puff(mH.x, mH.y, mH.z, rs(2), rs(2), rs(2), w, w * rr(3, 4.5), rr(4, 7.5), .32, -1e5); q.atlas = 1; q.col = [.46, .38, .32]; q.glow = 2 * (1 - s); q.drag = .5; q.wind = .8; P.emit(); } }
+      }
       else if (!f.hit) { f.hit = true; if (!A.impacted) { A.impacted = true; G.events.emit('fx:airburst', { phase: 'impacts', pos: f.to }); } burst('impact', f.to, { scale: f.k, count: 60 }); G.audio?.play?.('impact', { pos: f.to, vol: clamp(f.k * .7, .3, 1) }); G.events.emit('fx:impact', { pos: f.to, scale: f.k }); flash(t1.copy(f.to).setY(f.to.y + .6), 30 * f.k, 1, .7, .42, 7, 50); }
     }
     if (!live && te > 8) ab = null;
@@ -655,15 +690,15 @@ export async function createFx(G) {
     const pu = plumeMesh.material.uniforms; pu.uA.value.set(landP.x, landP.y + land.y + noz, landP.z, Math.min(L, land.y + noz + .4)); pu.uB.value.set(o.ring ?? 1.7, land.throttle, o.nozzle ?? .42, o.engines ?? 4); placeVol(plumeMesh, landP.x, landP.y + land.y + noz - pu.uA.value.w, landP.z, (o.ring ?? 1.7) + 3.4, pu.uA.value.w, 0);
     const start = -8.5, a = t - start; jetMesh.visible = a > 0 && t < 16;
     if (jetMesh.visible) {
-      const F = 9 + 62 * (1 - Math.exp(-Math.max(a, 0) / 5.5)), Hh = 5 + 10 * smooth(0, 14, a), S = smooth(0, 3.4, a) * (1 - smooth(4, 16, t)), gyy = gy(landP.x, landP.z, landP.y); const u = jetMesh.material.uniforms; u.uA.value.set(landP.x, gyy, landP.z, Hh); u.uB.value.set(F, S * .85, a, .37); u.uC2.value.z = land.throttle * near * 2.4; placeVol(jetMesh, landP.x, gyy, landP.z, F * 1.25, Hh, -1.5); jetMesh.renderOrder = 7;
+      const F = 9 + 62 * (1 - Math.exp(-Math.max(a, 0) / 5.5)), Hh = 5 + 10 * smooth(0, 14, a), S = smooth(0, 3.4, a) * (1 - smooth(4, 16, t)), gyy = gy(landP.x, landP.z, landP.y); const u = jetMesh.material.uniforms; u.uA.value.set(landP.x, gyy, landP.z, Hh); u.uB.value.set(F, S * .42, a, .37); u.uC2.value.z = land.throttle * near * 2.4; placeVol(jetMesh, landP.x, gyy, landP.z, F * 1.25, Hh, -1.5); jetMesh.renderOrder = 7;
     }
     return land;
   }
   function runLanding(dt) {
     if (landT === null) return; if (time - lastLand > .5) { landing(null); return; }
     const near = Math.exp(-land.y / 11) * land.throttle; if (near > .05) {
-      landing.acc = (landing.acc ?? 0) + dt * 46 * near; const g = gy(landP.x, landP.z, landP.y);
-      while (landing.acc > 1) { landing.acc--; const a = rnd() * TAU, sp = rr(9, 24) * near, r = rr(3, 9), q = puff(landP.x + Math.cos(a) * r, g + .4, landP.z + Math.sin(a) * r, Math.cos(a) * sp, rr(.4, 2.6), Math.sin(a) * sp, 1.4, rr(6, 12), rr(2.6, 6), .34 * near, g); q.atlas = rnd() < .7 ? 1 : 0; q.drag = .85; q.wind = .35; P.emit();
+      landing.acc = (landing.acc ?? 0) + dt * 34 * near; const g = gy(landP.x, landP.z, landP.y);
+      while (landing.acc > 1) { landing.acc--; const a = rnd() * TAU, sp = rr(9, 24) * near, r = rr(3, 9), q = puff(landP.x + Math.cos(a) * r, g + .4, landP.z + Math.sin(a) * r, Math.cos(a) * sp, rr(.4, 2.6), Math.sin(a) * sp, 1.4, rr(6, 12), rr(2.6, 6), .30 * near, g); q.atlas = rnd() < .7 ? 1 : 0; q.drag = .85; q.wind = .35; P.emit();
         for (let i = 0; i < 7; i++) { const b = a + rs(.4), s2 = rr(8, 26) * near; grains.emit(time, landP.x + Math.cos(b) * r, g + .05, landP.z + Math.sin(b) * r, Math.cos(b) * s2, rr(.3, 3.2), Math.sin(b) * s2, rr(.004, .02), g, rr(1, 3), 0, SAND, rr(.6, 1.3)); } }
       flash(t1.set(landP.x, landP.y + land.y + .4, landP.z), 260 * land.throttle, 1, .74, .5, 9, 70);
     }
@@ -685,6 +720,9 @@ export async function createFx(G) {
     const f = uAtm.value; const lum = f.length > 30 ? f[28] + f[29] + f[30] : 0; if (lum > .25 && flickT <= 0 && !ab) { flickT = 2.5; G.events.emit('fx:flicker', { strength: clamp(lum) }); G.audio?.play?.('thunder', { vol: clamp(.25 + lum * .4), delay: rr(.3, 1.8) }); } flickT -= dt;
   }
 
+  // no post.js calling render(): draw the sprites inside the scene with ordinary depth testing
+  function setFallback(on) { fallback = on; uni.uSoft.value = on ? 0 : 1; sprites.mesh.material.depthTest = on; (on ? scene : soft).add(sprites.mesh); }
+
   /* --- frame */
   const drift = new V3();
   const api = {
@@ -702,26 +740,26 @@ export async function createFx(G) {
         for (let i = meteors.length - 1; i >= 0; i--) { const m = meteors[i]; m.t += dt / m.life; if (m.t >= 1) { meteors.splice(i, 1); continue; } m.p.addScaledVector(m.v, dt); mT.copy(m.p).addScaledVector(m.v, -Math.min(.16, m.t * m.life)); streaks.add(m.p, mT, m.w, m.i * .16 * Math.sin(m.t * Math.PI), .8, .95, 1, m.seed); }
         streaks.end(); sprites.update(dt, G, cam); lightI *= Math.exp(-dt * lightDecay); light.intensity = lightI < .02 ? 0 : lightI;
       }
-      grains.flush(time);
+      grains.flush(time); trails.tick(time);
       const indoor = env.indoor ? 1 : 0, out = 1 - indoor, sal = api.forceStreamers ?? smooth(7.2, 17, spd) * (.45 + .55 * smooth(.0, .5, d)) + api.devilProximity * .7;
       motes.set(out * (.55 + .6 * d)); salt.set(out * smooth(6.5, 18, spd + (api.forceStreamers ?? 0) * 12)); blow.set(out * smooth(.12, .8, d)); runHeights(cam);
       const wd = airU.uWDir.value; if (spd > .1) { const a = 1 - Math.exp(-dt * .25); wd.x = lerp(wd.x, w.x / spd, uni.uFrame.value < 3 ? 1 : a); wd.y = lerp(wd.y, w.z / spd, uni.uFrame.value < 3 ? 1 : a); const l = Math.hypot(wd.x, wd.y) || 1; wd.x /= l; wd.y /= l; }
       const so = airU.uSOff.value; so.x += dt * Math.max(spd, 3) * .55 / 17; so.y += dt * Math.max(spd, 3) * .7 / 41; so.z += dt * Math.max(spd, 3) * .9 / 160;
       const h = G.time.hour, ice = api.forceIce ?? smooth(4.6, 6, h) * (1 - smooth(6.9, 8.4, h)) * (1 - smooth(.1, .3, d));
       airU.uAir.value.set(out * clamp(sal), out * smooth(.08, .9, d), out * ice, spd); air.visible = airU.uAir.value.x > .01 || airU.uAir.value.y > .01 || airU.uAir.value.z > .01 || devMeshes[0].visible || devMeshes[1].visible || devMeshes[2].visible;
-      const fb = uni.uFrame.value - renderedAt > 4; if (fb !== fallback) { fallback = fb; if (fb) { uni.uSoft.value = 0; sprites.mesh.material.depthTest = true; scene.add(sprites.mesh); } else { sprites.mesh.material.depthTest = false; soft.add(sprites.mesh); } }
+      if (!fallback && uni.uFrame.value - renderedAt > 4) setFallback(true);
       const el = renderer.domElement; uni.uPx.value.set(renderer.getDrawingBufferSize(size).y * .5 * G.camera.projectionMatrix.elements[5] || 900, 1 / 95);
     },
     render(r, colorRT, depthTexture) {
-      renderedAt = uni.uFrame.value; if (fallback) return;
-      const vis = air.visible || sprites.mesh.visible || jetMesh.visible || plumeMesh.visible || devMeshes.some(vsb); if (!vis || !depthTexture) return;
+      renderedAt = uni.uFrame.value; if (fallback) setFallback(false);
+      const vis = air.visible || sprites.mesh.visible || trails.mesh.visible || jetMesh.visible || plumeMesh.visible || devMeshes.some(vsb); if (!vis || !depthTexture) return;
       const W = colorRT ? colorRT.width : r.getDrawingBufferSize(size).x, H = colorRT ? colorRT.height : size.y, w = Math.max(2, Math.round(W * tier.res)), h = Math.max(2, Math.round(H * tier.res));
       if (!rt) rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }); else if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
       const cam = G.camera, e = cam.projectionMatrix.elements; uni.uDepth.value = depthTexture; uni.uInvRes.value.set(1 / w, 1 / h); uni.uProj.value.set(0, 0, e[10], e[14]); uni.uSoft.value = 1;
       airU.uInvProj.value.copy(cam.projectionMatrixInverse); airU.uCamW.value.copy(cam.matrixWorld);
       const old = r.getRenderTarget(), ac = r.autoClear, ca = r.getClearAlpha(), xr = r.shadowMap.autoUpdate; r.getClearColor(prevClear); r.autoClear = false; r.shadowMap.autoUpdate = false; r.setClearColor(0x000000, 0);
       r.setRenderTarget(rt); r.clear(true, false, false); r.render(soft, cam);
-      comp.material.uniforms.tFx.value = rt.texture; r.setRenderTarget(colorRT ?? null); r.render(compScene, compCam);
+      comp.material.uniforms.tFx.value = rt.texture; comp.material.uniforms.uBlur.value.set(1 / w, 1 / h, clamp(Math.max(airU.uAir.value.y * 2, airU.uAir.value.x * 1.2, airU.uAir.value.z * .8))); r.setRenderTarget(colorRT ?? null); r.render(compScene, compCam);
       r.setRenderTarget(old); r.autoClear = ac; r.shadowMap.autoUpdate = xr; r.setClearColor(prevClear, ca); uni.uDepth.value = one;
     },
   };

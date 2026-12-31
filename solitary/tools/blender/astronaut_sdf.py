@@ -537,3 +537,4 @@ def value(name, P):
 
 def hut_in(P): return np.array([hut_sec(*map(float, p), 0.) for p in P])
 def belt_in(P): return np.array([belt_sect(float(p[0]), float(p[1]), 0.) for p in P])
+def bubble_in(P): return np.array([sd_bubble(*map(float, p)) for p in P])

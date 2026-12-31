@@ -1,0 +1,30 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Mule drive test</title><style>html,body{margin:0;background:#2a1c12;overflow:hidden}canvas{display:block}pre{position:fixed;left:8px;top:4px;color:#fff;font:12px monospace}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script><canvas id="c"></canvas><pre id="p"></pre>
+<script type="module">
+// Automated drive test on synthetic rough ground. window.__result holds the assertions. ?amp=1 roughness  &secs=20 &nomodel
+import * as THREE from 'three'; import { createAssets } from '../js/assets.js'; import { createRover, SPEC } from '../js/rover.js';
+const Q = new URLSearchParams(location.search), f = (k, d) => +(Q.get(k) ?? d), amp = f('amp', 1), secs = f('secs', 20);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping;
+const h1 = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5; return s - Math.floor(s); }, sm = t => t * t * (3 - 2 * t);
+const noise = (x, z) => { const i = Math.floor(x), j = Math.floor(z), u = sm(x - i), v = sm(z - j); return (h1(i, j) * (1 - u) + h1(i + 1, j) * u) * (1 - v) + (h1(i, j + 1) * (1 - u) + h1(i + 1, j + 1) * u) * v - .5; };
+const H = (x, z) => amp * (noise(x * .02, z * .02) * 12 + noise(x * .09 + 7, z * .09) * 2.6 + noise(x * .31, z * .31 + 3) * .55 + noise(x * 1.1, z * 1.1) * .16);
+const terrain = { height: H, normal(x, z, o) { const e = .15; return o.set(H(x - e, z) - H(x + e, z), 2 * e, H(x, z - e) - H(x, z + e)).normalize(); }, surface: () => 'gravel', addTrack() { tracks++; } }; let tracks = 0, bursts = 0;
+const ev = {}, G = globalThis.G = { THREE, renderer: r, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 500), params: new URLSearchParams(), colliders: [{ type: 'cyl', x: 0, z: 30, r: 1.2, y0: -99, y1: 99 }], interactables: [], terrain, time: { elapsed: 0, dt: 0, frame: 0 }, sun: { elevation: .5 }, env: { dust: 0 },
+  events: { on(n, g) { (ev[n] ??= []).push(g); return () => ev[n].splice(ev[n].indexOf(g), 1); }, emit(n, d) { for (const g of [...(ev[n] ?? [])]) g(d); } }, fx: { burst() { bursts++; }, emitter: () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), stop() {} }) }, assets: createAssets({ renderer: r }) };
+G.scene.background = new THREE.Color(0xb48f6c); const sun = new THREE.DirectionalLight(0xffe8cf, 3.5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7 }); sun.shadow.normalBias = .02; G.scene.add(sun, sun.target, new THREE.HemisphereLight(0xd8a878, 0x6a4026, 1.6));
+const n = 240, g = new THREE.PlaneGeometry(120, 120, n, n).rotateX(-Math.PI / 2); for (let i = 0, p = g.attributes.position; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i) + 30)); g.translate(0, 0, 30); g.computeVertexNormals(); const gm = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x8f6040, roughness: 1 })); gm.receiveShadow = true; G.scene.add(gm);
+const R = G.rover = await createRover(G); R.place(0, 0, 0); const T = new THREE.Vector3();
+const script = t => t < 3 ? { x: 0, y: 1 } : t < 6 ? { x: .7, y: 1 } : t < 9 ? { x: -1, y: 1 } : t < 11 ? { x: 0, y: 0, brake: 1 } : t < 13 ? { x: .5, y: -1 } : t < 17 ? { x: -.6, y: 1 } : { x: 0, y: 1 };
+const S = { n: 0, ok: 0, nan: 0, worst: 0, below: 0, vmax: 0, air: 0, tiltMax: 0, clip: 0, dist: 0 }; const up = new THREE.Vector3(); let hull = [];
+function tick(dt, t) {
+  R.autopilot = Q.has('stop') ? { x: 0, y: 0, brake: 1 } : script(t); G.time.elapsed = t; G.time.dt = dt; G.time.frame++; R.update(dt); R.object.updateMatrixWorld(true);
+  if (!isFinite(R.pos.x + R.pos.y + R.pos.z + R.object.quaternion.x)) S.nan++;
+  for (const w of R.wheels) { const o = R.nodes['wheel_' + w.name]; o.getWorldPosition(T); let m = 1e9; for (let a = -1; a <= 1; a += .1) { up.set(0, -Math.cos(a) * SPEC.r, Math.sin(a) * SPEC.r).applyQuaternion(R.object.quaternion).add(T); m = Math.min(m, up.y - H(up.x, up.z)); } S.n++; if (Math.abs(m) < .06) S.ok++; if (m < -.06) S.below++; S.worst = Math.min(S.worst, m); }
+  up.set(0, 1, 0).applyQuaternion(R.object.quaternion); S.tiltMax = Math.max(S.tiltMax, Math.acos(up.y) * 57.3); S.vmax = Math.max(S.vmax, R.speed); if (R.airborne) S.air += dt; S.dist = R.odometer;
+}
+function draw() { const p = R.pos, y = f('camyaw', .6) + R.yaw, d = f('d', 6.5); G.camera.position.set(p.x + Math.sin(y) * d, p.y + f('ch', 2.2), p.z + Math.cos(y) * d); G.camera.lookAt(p.x, p.y + 1, p.z); sun.position.set(p.x + 14, p.y + 16, p.z + 6); sun.target.position.copy(p); r.render(G.scene, G.camera); }
+let t = 0; window.__seek = T1 => { while (t < T1) { tick(1 / 60, t); t += 1 / 60; } draw(); };
+if (Q.has('live')) { let l = 0; const loop = n => { const d = Math.min(.05, (n - l) / 1000 || .016); l = n; t += d; if (t > 21) t = 0; tick(d, t); draw(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+else { __seek(secs); window.__result = { nan: S.nan, contactPct: +(100 * S.ok / S.n).toFixed(1), belowPct: +(100 * S.below / S.n).toFixed(2), worst: +S.worst.toFixed(3), vmax: +S.vmax.toFixed(2), air: +S.air.toFixed(2), tiltMax: +S.tiltMax.toFixed(1), dist: +S.dist.toFixed(1), tracks, bursts, battery: +R.battery.toFixed(2), pos: R.pos.toArray().map(v => +v.toFixed(1)) }; document.getElementById('p').textContent = JSON.stringify(window.__result); }
+window.__info = window.__result; window.__ready = true;
+</script>

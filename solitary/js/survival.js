@@ -54,7 +54,7 @@ export async function createSurvival(G) {
     s: newSuit(), st: newStation(), difficulty: 'survivor', roverAir: 240, dead: null, sleeping: false, god: false,
     tutorialFloor: 0, storm: { target: 0, rate: 0.5 },
     stats: { walked: 0, driven: 0, clay: 0, water: 0, o2: 0, panels: 0, crafted: 0, rewinds: 0, meals: 0, lowestO2: 100, coldest: 0, started: 0 },
-    indoors: false, seated: false, temp: -20, o2Rate: 8, returnMark: 0, homeDist: 0, speedMul: 1, RATE, DIFF, indoorsAt, temperature,
+    indoors: false, seated: false, ease: 1, temp: -20, o2Rate: 8, returnMark: 0, homeDist: 0, speedMul: 1, RATE, DIFF, indoorsAt, temperature,
     get diff() { return DIFF[S.difficulty] ?? DIFF.survivor; },
     get food() { return G.inventory?.store?.ration || 0; },
     set food(v) { if (G.inventory) G.inventory.store.ration = v; },
@@ -348,7 +348,7 @@ export async function createSurvival(G) {
       S.temp = temperature(G.time.hour, G.env?.dust ?? 0); S.stats.coldest = Math.min(S.stats.coldest, S.indoors ? 0 : S.temp);
       const v = S.seated ? 0 : G.player?.speed ?? 0; S.stats.walked += v * dt; if (S.seated) S.stats.driven += Math.abs(G.rover.speed ?? 0) * dt;
       const r = G.rover?.pos; if (r && Math.hypot(r.x, r.z) < 45) { S.roverAir = Math.min(240, S.roverAir + 240 * h); }
-      S.stormStep(h); S.station(h); S.body(h, S.activity()); S.computeReturn(); S.warnings();
+      S.stormStep(h); S.station(h); S.body(h * S.ease, S.activity()); S.computeReturn(); S.warnings();
       if ((autosave += dt) > 45) { autosave = 0; if (S.s.condition > 60 && S.s.o2 > Math.max(20, S.returnMark + 5)) S.save(); }
     },
   };

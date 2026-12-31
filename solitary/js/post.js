@@ -197,7 +197,7 @@ uniform sampler2D uLum, uPrev; uniform vec4 uRate; // up, down, reset, -
 void main() {
   vec2 s = textureLod(uLum, vec2(0.5), 12.0).rg; float avg = exp2(s.r / max(s.g, 1e-4));
   // partial adaptation: nights stay dark, just readable
-  float tgt = clamp(0.56 * pow(max(avg, 1e-5) / 0.33, -0.66), 0.22, 22.0);
+  float tgt = clamp(0.86 * pow(max(avg, 1e-5) / 0.33, -0.66), 0.25, 30.0);
   float pr = textureLod(uPrev, vec2(0.5), 0.0).r;
   if (!(pr > 0.0) || uRate.z > 0.5) pr = tgt;
   float r = tgt < pr ? uRate.x : uRate.y;
@@ -307,10 +307,11 @@ void main() {
   vec3 v = agx(c);
   float l = luma(v);
   v = pow(max(v, vec3(0.0)), vec3(uGrade.x)) ;
-  v = mix(vec3(luma(v)), v, uA.y * 1.22);
+  v = mix(vec3(luma(v)), v, uA.y * 1.10);
   v = agxInv(v);
   v = pow(max(v, vec3(0.0)), vec3(2.2));                      // display linear
-  v *= vec3(1.0 + 0.05 * uGrade.y, 1.0, 1.0 - 0.07 * uGrade.y);
+  float wm = smoothstep(-0.15, 0.25, (v.r - v.b) / max(v.r + v.b, 1e-4));
+  v *= vec3(mix(0.97, 1.035, wm) + 0.05 * uGrade.y, mix(1.0, 0.965, wm), 1.0 - 0.07 * uGrade.y); // butterscotch rather than olive
   float dl = luma(v); v *= mix(vec3(0.97, 0.995, 1.05), vec3(1.0), smoothstep(0.0, 0.12, dl)); // a breath of cool in the deepest shade
   v = clamp(v, 0.0, 1.0);
   v = mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v));
@@ -337,7 +338,7 @@ export async function createPost(G) {
 
   let tier = TIERS[G.quality] ?? TIERS.high, M = {}, T = {}, W = 1, H = 1, frame = 0, reset = true, since = 0;
   const state = {
-    exposure: 1, saturation: 1, contrast: 1.12, temperature: 0, vignette: .75, grain: .016, sharpen: .45, bloom: .055, ca: 1, shafts: 1, motionBlur: 0,
+    exposure: 1, saturation: 1, contrast: 1.2, temperature: 0, vignette: .75, grain: .016, sharpen: .45, bloom: .055, ca: .5, shafts: 1, motionBlur: 0,
     visorFrost: 0, damage: 0, heatHaze: 0, fade: 0, fadeColor: [0.02, 0.014, 0.01], dof: { on: false, focus: 5, aperture: .5 },
   };
   const expo = [RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })];
@@ -448,7 +449,7 @@ export async function createPost(G) {
         const v = tmp.clone().applyMatrix4(curVP), sx = v.x / facing, sy = v.y / facing; tmp.set(sx, sy, 0);
         const q = new THREE.Vector4(G.sun.dir.x, G.sun.dir.y, G.sun.dir.z, 0).applyMatrix4(curVP); const X = q.x / q.w * .5 + .5, Y = q.y / q.w * .5 + .5;
         const off = Math.max(0, Math.abs(X - .5) - .5, Math.abs(Y - .5) - .5);
-        sh = state.shafts * sat(1 - off * 1.4) * sat(facing * 3) * (.10 + .22 * sat(1 - G.sun.elevation / .5) + .25 * G.env.dust * (1 - G.env.dust));
+        sh = state.shafts * sat(1 - off * 2.2) * sat(facing * 3) * (.05 + .10 * sat(1 - G.sun.elevation / .5) + .25 * G.env.dust * (1 - G.env.dust));
         if (sh > .004) { M.shaft.uniforms.uSun.value.set(X, Y); draw(M.shaft, T.shaft); }
       }
     }

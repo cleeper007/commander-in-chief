@@ -163,7 +163,9 @@ if (!C.__solitary) {
   cut('shadowmap_pars_vertex', 'uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];', null, '');
   cut('shadowmap_pars_vertex', 'varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];', null, '');
   cut('shadowmap_vertex', '#if NUM_DIR_LIGHT_SHADOWS > 0', '#if NUM_POINT_LIGHT_SHADOWS > 0', '');
-  cut('lights_fragment_begin', 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ]', '#endif', 'directLight.color *= receiveShadow ? atmSunShadow( - vViewPosition, viewMatrix ) : 1.0;\n\t\t');
+  cut('lights_fragment_begin', 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ]', '#endif', 'directLight.color *= receiveShadow ? atmSunShadow( - vViewPosition, viewMatrix ) : 1.0;\n#ifdef STANDARD\n\t{ float atmV = dot( geometryViewDir, directLight.direction ); directLight.color *= 1.0 + 0.30 * smoothstep( 0.6, 0.95, material.roughness ) * exp( ( atmV - 1.0 ) * 5.0 ); }\n#endif\n\t\t');
+  // dusty, porous surfaces: no grazing sheen (GGX F90 on rough dielectrics reads as wet), but a soft opposition glow with the sun behind you
+  C.lights_fragment_begin = '#ifdef STANDARD\n\tmaterial.specularF90 *= mix( 1.0, 0.12, smoothstep( 0.55, 0.92, material.roughness ) );\n#endif\n' + C.lights_fragment_begin;
   C.shadowmask_pars_fragment = C.shadowmask_pars_fragment.replace(/getShadow\( directionalShadowMap\[ i \][^;]*vDirectionalShadowCoord\[ i \] \)/, 'atmSunShadow( - vViewPosition, viewMatrix )');
   // station interior: sky ambient does not reach inside the hull
   C.lights_fragment_maps += /* glsl */`
@@ -220,16 +222,16 @@ if (!C.__solitary) {
 // Hand-fitted to rover panoramas and sunset sequences; radiance in units where the noon sun irradiance is ~3.3.
 // [elev deg, sun E, sun rgb, horizon rgb, zenith rgb, wide rgb, near rgb]
 const KEYS = [
-  [-20, 0, [1, .8, .7], [.0021, .0026, .0038], [.0011, .0015, .0025], [0, 0, 0], [0, 0, 0]],
-  [-11, 0, [1, .8, .7], [.0060, .0060, .0072], [.0024, .0028, .0040], [.0030, .0036, .0046], [0, 0, 0]],
-  [-5, 0, [1, .8, .7], [.030, .0255, .0235], [.0095, .0092, .0102], [.022, .026, .032], [.012, .022, .036]],
-  [-1.2, .02, [1, .80, .68], [.090, .070, .056], [.032, .0275, .0255], [.075, .080, .084], [.10, .175, .27]],
-  [1.5, .55, [1, .82, .69], [.150, .115, .086], [.054, .0445, .037], [.125, .122, .112], [.24, .37, .52]],
-  [5, 1.5, [1, .85, .71], [.225, .173, .122], [.086, .069, .051], [.20, .176, .136], [.40, .46, .50]],
-  [12, 2.6, [1, .885, .75], [.330, .256, .170], [.132, .104, .071], [.27, .222, .152], [.55, .50, .40]],
-  [28, 3.6, [1, .915, .80], [.440, .345, .226], [.190, .148, .096], [.30, .240, .156], [.70, .58, .42]],
-  [60, 4.2, [1, .93, .83], [.500, .395, .260], [.235, .184, .120], [.30, .242, .158], [.78, .66, .48]],
-  [90, 4.25, [1, .93, .83], [.510, .400, .264], [.245, .192, .125], [.30, .242, .158], [.78, .66, .48]],
+  [-20, 0, [1, .8, .7], [.0023, .0026, .0036], [.0012, .0015, .0024], [0, 0, 0], [0, 0, 0]],
+  [-11, 0, [1, .8, .7], [.0068, .0062, .0070], [.0026, .0028, .0038], [.0030, .0036, .0046], [.0004, .0012, .0026]],
+  [-5, 0, [1, .8, .7], [.037, .0275, .0225], [.0110, .0094, .0096], [.026, .022, .021], [.006, .036, .072]],
+  [-1.2, .02, [1, .80, .68], [.105, .072, .051], [.036, .0275, .0235], [.085, .066, .052], [.07, .35, .70]],
+  [1.5, .55, [1, .82, .69], [.180, .120, .080], [.064, .046, .034], [.140, .105, .076], [.13, .74, 1.36]],
+  [5, 1.5, [1, .85, .71], [.290, .196, .121], [.108, .074, .047], [.215, .158, .104], [.38, .78, 1.08]],
+  [12, 2.6, [1, .885, .75], [.440, .300, .176], [.170, .116, .068], [.29, .204, .126], [.80, .70, .55]],
+  [28, 3.6, [1, .915, .80], [.620, .430, .252], [.250, .172, .098], [.32, .222, .131], [1.0, .78, .52]],
+  [60, 4.2, [1, .93, .83], [.700, .487, .288], [.300, .207, .118], [.32, .224, .134], [1.1, .87, .60]],
+  [90, 4.25, [1, .93, .83], [.710, .495, .292], [.310, .214, .122], [.32, .224, .134], [1.1, .87, .60]],
 ];
 const st = { sunE: 0, sun: [0, 0, 0], hor: [0, 0, 0], zen: [0, 0, 0], wide: [0, 0, 0], near: [0, 0, 0] };
 function keyed(e) {
@@ -306,7 +308,8 @@ function createSunShadow(G, light) {
   function update(camera) {
     frame++;
     active = light.intensity > 0.002;
-    shadow.autoUpdate = active; ATM[24 * 4 + 1] = active ? 1 : 0;
+    shadow.autoUpdate = active || !shadow.primed; shadow.primed = true; // one empty pass allocates the depth texture even at night
+    ATM[24 * 4 + 1] = active ? 1 : 0;
     due.length = 0;
     if (!active) return;
     camera.updateWorldMatrix(true, false);
@@ -415,11 +418,11 @@ void main() {
     vec2 q = p * vec2(0.055, 0.12) + uCloud.yz;
     vec2 w = (texture2D(uNoise, q * 0.7 + 0.3).rg - 0.5) * 0.16;
     float a = texture2D(uNoise, q + w).r * 0.6 + texture2D(uNoise, q * 3.1 - w * 2.0 + 0.17).g * 0.28 + texture2D(uNoise, q * 9.7 + w * 5.0).r * 0.12;
-    float wisps = smoothstep(0.47, 0.86, a) * up * uCloud.x;
+    float wisps = smoothstep(0.50, 0.92, a) * up * uCloud.x;
     float mu = max(dot(d, uAtm[0].xyz), 0.0);
     vec3 ice = uAtm[2].rgb * 0.55 + uAtm[3].rgb * 0.5 + uAtm[4].rgb * (0.12 + 0.7 * pow(mu, 12.0));
     float grey = dot(ice, vec3(0.3, 0.5, 0.2));
-    c += mix(ice, vec3(grey) * vec3(0.92, 1.0, 1.1), 0.65) * wisps * 0.75;
+    c += mix(ice, vec3(grey) * vec3(0.92, 1.0, 1.1), 0.65) * wisps * 0.62;
     c *= 1.0 + (a - 0.5) * (0.07 + uCloud.w) * up; // dust streaks, storm billows
   }
   float ext = exp(-0.30 / max(d.y + 0.02, 0.02));
@@ -543,7 +546,7 @@ export async function createSky(G) {
     const k = keyed(el), d = dust, s = smooth(0, .75, d), h = Math.pow(sat(d), .8);
     // storm: single scattering albedo makes deep dust orange-brown; the sky flattens and dims
     const day = LUM(...k.hor), thick = smooth(.15, 1, d);
-    const sr = [1.02, .60, .275], dim = lerp(1.05, .30, thick);
+    const sr = [1.0, .56, .235], dim = lerp(1.05, .30, thick);
     for (let c = 0; c < 3; c++) storm[c] = sr[c] * day * dim * 1.25;
     const H = [0, 0, 0], Z = [0, 0, 0], W = [0, 0, 0], N = [0, 0, 0];
     for (let c = 0; c < 3; c++) {
@@ -554,15 +557,15 @@ export async function createSky(G) {
     setA(0, sun.x, sun.y, sun.z, 1);
     setA(1, Z[0], Z[1], Z[2], lerp(lerp(3.2, 4.6, low), 1.2, s));
     setA(2, H[0], H[1], H[2], lerp(lerp(5, 3.2, low), 1.6, s));
-    setA(3, W[0], W[1], W[2], lerp(38, 21, low));
-    setA(4, N[0], N[1], N[2], lerp(900, 420, low));
-    const vis = Math.exp(lerp(Math.log(30000), Math.log(35), d)), gust = 1 + .22 * env.gust * s;
+    setA(3, W[0], W[1], W[2], lerp(46, 30, low));
+    setA(4, N[0], N[1], N[2], lerp(1100, 700, low));
+    const vis = Math.exp(lerp(Math.log(24000), Math.log(35), d)), gust = 1 + .22 * env.gust * s;
     env.visibility = vis;
     const dawn = smooth(4.2, 6.2, hour) * (1 - smooth(7, 9.5, hour)) + .6 * smooth(17, 18.6, hour) * (1 - smooth(20, 23, hour));
     setA(5, 3.912 / vis * gust, 1 / 9000, 3.4e-4 * dawn * (1 - s) + 1.2e-3 * d * d, 1 / 38);
     setA(6, lerp(.93, .97, s), 1, lerp(1.12, 1.22, s), lerp(.10, .22, low) * (1 - s));
     setA(9, env.indoor ? 1 : 0, env.indoorAmbient, env.greenhouseAmbient, d);
-    ATM[24 * 4 + 2] = G.time.elapsed % 3600; ATM[24 * 4 + 3] = lerp(1.6, 1.1, low);
+    ATM[24 * 4 + 2] = G.time.elapsed % 3600; ATM[24 * 4 + 3] = lerp(1.8, 1.5, low);
     setA(26, lerp(1, .62, low), lerp(.97, .60, low), lerp(.9, .60, low), 0);
     // direct sun
     const am = 1 / Math.max(Math.sin(Math.max(el, 0) * DEG) + .15 * Math.pow(Math.max(el, 0) + 3.9, -1.25), .05);
