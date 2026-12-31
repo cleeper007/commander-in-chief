@@ -16,6 +16,9 @@ attribute float aDust; varying float vDust;
 #endif
 varying vec4 vC; varying vec4 vM; varying vec4 vL; varying vec3 vOP; varying vec3 vON; varying vec3 vWP; varying vec3 vWN;
 #ifdef S_LMAP
+#ifndef USE_UV1
+attribute vec2 uv1;
+#endif
 varying vec2 vLUv;
 #endif
 #ifdef S_UV

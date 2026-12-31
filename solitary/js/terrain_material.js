@@ -133,7 +133,7 @@ void groundShade() {
   col *= pow(mm, 1.08);
   // dust drapes: smoother, brighter, redder in hollows and lee sides
   float drape = smoothstep(0.35, 0.8, dust + (nw - 0.5) * 0.8 - 0.25 * hh) * (1.0 - sand) * (1.0 - steep) * 0.45;
-  col = mix(col, vec3(0.345, 0.186, 0.090) * mix(1.0, mm, 0.7), drape * 0.6);
+  col = mix(col, vec3(0.33, 0.206, 0.122) * mix(1.0, mm, 0.7), drape * 0.6);
   // ripple crests are coarser and lighter, troughs collect dark grains
   col *= mix(1.0, 0.86 + 1.9 * clamp(d0.g + 0.04, 0.0, 0.16), kd);
   float nf = mix(1.0, 0.35, smoothstep(12.0, 90.0, dist)) * (1.0 - 0.45 * drape);
@@ -143,7 +143,7 @@ void groundShade() {
   // footprints and wheel tracks
   vec2 td = abs(p - uTrackC.xy); float te = 1.0 - smoothstep(uTrackC.z * 0.82, uTrackC.z * 0.97, max(td.x, td.y));
   if (te > 0.0) {
-    vec4 t = texture(uTrack, p / uTrackC.w); float a = t.a * te; vec2 ts = (t.rg * 2.0 - 1.0) * 2.0;
+    vec4 t = texture(uTrack, p / uTrackC.w); t.rgb += 0.5 * (1.0 - t.a); float a = t.a * te; vec2 ts = (t.rg * 2.0 - 1.0) * 2.0;
     s = mix(s, slope0 + gs * 0.5 - gn * 0.25, a * 0.85) + ts * te; float th2 = (t.b - 0.5) * 2.0;
     col *= 1.0 - a * (0.30 - 0.16 * clamp(th2, -1.0, 1.0)); gAO *= 1.0 - te * clamp(-th2, 0.0, 1.0) * 0.45;
   }
@@ -159,7 +159,7 @@ function patch(mat, kind, U, defs) {
     s.vertexShader = defs + SOL_HEIGHT + VERT_PARS + s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = solVertex(position.xz);\n#ifdef USE_ALPHAHASH\n vPosition = transformed;\n#endif')
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('void main() {', 'void main() {\n');
-    if (kind === 'depth') { s.vertexShader = s.vertexShader.replace('varying vec3 vWP; varying float vDist;', 'vec3 vWP; float vDist;'); return; }
+    if (kind === 'depth') { s.uniforms.uRanges = { value: U.uRanges.shadow }; s.vertexShader = s.vertexShader.replace('vDist = dd; return', 'vDist = dd; y -= 0.05 * min(n.z, 2.0); return'); s.vertexShader = s.vertexShader.replace('varying vec3 vWP; varying float vDist;', 'vec3 vWP; float vDist;'); return; }
     s.vertexShader = s.vertexShader.replace('#include <project_vertex>', 'vWP = transformed;\n#include <project_vertex>');
     s.fragmentShader = defs + s.fragmentShader.replace('void main() {', FRAG_PARS + '\nvoid main() {')
       .replace('#include <map_fragment>', 'groundShade(); diffuseColor.rgb = gAlb;')
@@ -168,9 +168,7 @@ function patch(mat, kind, U, defs) {
       .replace('#include <normal_fragment_maps>', '')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.roughness = roughnessFactor; material.specularColor = vec3(0.014); material.specularF90 = 0.22;')
       .replace('#include <aomap_fragment>', /* glsl */`
-        reflectedLight.indirectDiffuse *= gAO; reflectedLight.indirectSpecular *= gAO; reflectedLight.directDiffuse *= mix(1.0, gAO, 0.45);
-        { vec3 vv = normalize((vec4(vViewPosition, 0.0) * viewMatrix).xyz); float ph = max(dot(vv, uSunT), 0.0); // opposition surge of porous dust
-          reflectedLight.directDiffuse *= 0.94 + 0.26 * pow(ph, 6.0); }`);
+        reflectedLight.indirectDiffuse *= gAO; reflectedLight.indirectSpecular *= gAO; reflectedLight.directDiffuse *= mix(1.0, gAO, 0.45);`);
   };
   mat.customProgramCacheKey = () => 'sol-ground-' + kind;
 }

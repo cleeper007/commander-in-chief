@@ -4,7 +4,7 @@ import { LOG, SAY, PLACES, FINDS, RADIO, DEATH, ENDINGS, POOL } from './story.js
 
 const HOME = { x: 0, z: 9 };
 const ANCHOR = { // used when world.js has not registered the interactable. Contract positions.
-  bed: [-2.6, .7, -2.4], console: [2.6, .7, -2.6], workbench: [-9, .7, -1.4], oxygenator: [2.9, .7, 2.4], battery: [-10.8, .7, 1.4], oven: [24, 0, 20], mast: [-16, 0, -8],
+  bed: [-2.6, .7, -2.4], console: [2.6, .7, -2.6], workbench: [-9, .7, -1.4], oxygenator: [2.9, .7, 2.4], battery: [-10.8, .7, 1.4], locker: [2, .7, 3], water_tank: [-11.1, .7, 1.2], oven: [24, 0, 20], mast: [-16, 0, -8],
   breach_0: [-3.6, .7, 1.8], breach_1: [12, .7, -2.2], breach_2: [-7.2, .7, 1.7], door_outer: [0, 0, 8.4],
   ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`planter_${i}`, [8.4 + i * 1.7, .7, i % 2 ? 1.5 : -1.5]])),
   ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`panel_${i}`, [-12 + (i % 4) * 8, 0, i < 4 ? -27 : -37]])),
@@ -172,6 +172,8 @@ export async function createMissions(G) {
     workbench: { label: () => 'Workbench', use: () => emit('ui', { open: 'bench' }) },
     console: { label: () => isStep('burn', 'answer') ? 'Answer Wayfarer' : 'Station console', use() { if (isStep('burn', 'answer')) emit('ui', { open: 'radio', script: 'burn' }); else { F().console = 1; emit('ui', { open: 'wrist', tab: 'station' }); } } },
     bed: { label: () => 'Bunk', use: () => emit('ui', { open: 'sleep' }) },
+    locker: { label: () => 'Suit locker', use: () => emit('ui', { open: 'wrist', tab: 'pack' }) },
+    water_tank: { label: () => `Water tank, ${st().water.toFixed(0)} litres`, use: () => emit('ui', { open: 'wrist', tab: 'station' }) },
     battery: { label: () => 'Power board', use() { F().console = 1; emit('ui', { open: 'wrist', tab: 'station' }); } },
     oxygenator: { label: () => !st().oxygenatorOk ? (inv().reach('gasket') ? 'Fit the gasket' : 'Oxygenator needs a cell gasket') : st().on.oxygenator ? 'Stop the oxygenator' : 'Start the oxygenator', hold: () => st().oxygenatorOk ? .5 : inv().reach('gasket') ? 3.2 : 0, anim: 'interact',
       use(it) { if (st().oxygenatorOk) { const on = sv().toggle('oxygenator'); sfx(on ? 'power_up' : 'power_down', { pos: it.pos }); return; } if (!inv().reach('gasket')) return toast('A cell gasket. One polymer sheet at the workbench.'); inv().take('gasket'); st().oxygenatorOk = true; st().on.oxygenator = true; sfx('power_up', { pos: it.pos }); say('oxyok', 1.2); log('oxygen'); sv().applyWorld(); } },

@@ -123,20 +123,20 @@ void main() {
   }
   // reproject through the nearest surface in the 3x3 so edges move with the object in front
   bool dyn = texelFetch(uColor, best, 0).a < 0.505;
-  vec3 rel = uViewInv * vpos(vUv + uJitter * uTexel * 0.0, lin(min(dn, 0.9999999)));
+  vec3 rel = uViewInv * vpos(vUv, lin(min(dn, 0.9999999)));
   vec4 pc = dn >= 1.0 ? uReproj * vec4(rel, 0.0) : uReproj * vec4(rel + uCamDelta - (dyn ? uDynDelta : vec3(0.0)), 1.0);
-  vec2 pu = pc.xy / pc.w * 0.5 + 0.5;
+  vec2 pu = pc.xy / pc.w * 0.5 + 0.5 + uJitter * uTexel; // the reconstructed point sits one jitter away from the pixel centre
   bool ok = uReset < 0.5 && pc.w > 0.0 && all(greaterThan(pu, vec2(0.0))) && all(lessThan(pu, vec2(1.0)));
-  float n = 0.0; vec3 res = cur * 1.0;
+  float n = 0.0;
   // tone-weighted space already divides by 1+luma; AO multiplies in linear, so fold it in before blending
   vec3 lc = fromY(cur); lc = lc / max(1.0 - luma(lc), 0.02) * ao; cur = toY(lc / (1.0 + luma(lc)));
-  float k = ao; m1 /= 9.0; m2 /= 9.0;
-  vec3 sd = sqrt(max(m2 - m1 * m1, vec3(0.0)));
+  m1 /= 9.0; m2 /= 9.0;
+  vec3 sd = sqrt(max(m2 - m1 * m1, vec3(0.0))) * ao; m1 *= ao; mn *= ao; mx *= ao;
   if (ok) {
     vec4 h = hist(pu); vec3 hc = h.rgb * ex; hc = toY(hc / (1.0 + luma(hc)));
     vec2 vel = (pu - vUv) / uTexel; float sp = length(vel);
     float g = mix(1.6, 1.0, clamp(sp * 0.25, 0.0, 1.0)); if (dyn) g = 0.9;
-    vec3 lo = max(m1 - sd * g, mn) * mix(k, 1.0, 0.0) - 0.004, hiC = min(m1 + sd * g, mx) + 0.004;
+    vec3 lo = max(m1 - sd * g, mn) - 0.004, hiC = min(m1 + sd * g, mx) + 0.004; lo.x *= 0.95; hiC.x *= 1.05;
     lo = min(lo, cur); hiC = max(hiC, cur);
     vec3 cc = 0.5 * (lo + hiC), he = 0.5 * (hiC - lo) + 1e-4, v = hc - cc, a = abs(v / he);
     float ma = max(a.x, max(a.y, a.z)); vec3 hcl = ma > 1.0 ? cc + v / ma : hc;
@@ -189,7 +189,7 @@ const LUM_FRAG = COMMON + /* glsl */`
 uniform sampler2D uTex;
 void main() { // centre weighted, sky counts a little less than ground
   float l = clamp(luma(safe(textureLod(uTex, vUv, 0.0).rgb)), 1e-5, 60.0);
-  vec2 p = vUv - vec2(0.5, 0.45); float w = 0.25 + exp(-dot(p, p) * 7.0); w *= mix(1.0, 0.6, smoothstep(0.55, 0.9, vUv.y));
+  vec2 p = vUv - vec2(0.5, 0.45); float w = 0.25 + exp(-dot(p, p) * 7.0); w *= mix(1.0, 0.4, smoothstep(0.5, 0.85, vUv.y));
   gl_FragColor = vec4(log2(l) * w, w, 0.0, 1.0);
 }`;
 const ADAPT_FRAG = COMMON + /* glsl */`
@@ -197,7 +197,7 @@ uniform sampler2D uLum, uPrev; uniform vec4 uRate; // up, down, reset, -
 void main() {
   vec2 s = textureLod(uLum, vec2(0.5), 12.0).rg; float avg = exp2(s.r / max(s.g, 1e-4));
   // partial adaptation: nights stay dark, just readable
-  float tgt = clamp(0.86 * pow(max(avg, 1e-5) / 0.33, -0.66), 0.25, 30.0);
+  float tgt = clamp(1.0 * pow(max(avg, 1e-5) / 0.36, -0.68), 0.25, 34.0);
   float pr = textureLod(uPrev, vec2(0.5), 0.0).r;
   if (!(pr > 0.0) || uRate.z > 0.5) pr = tgt;
   float r = tgt < pr ? uRate.x : uRate.y;
@@ -307,7 +307,7 @@ void main() {
   vec3 v = agx(c);
   float l = luma(v);
   v = pow(max(v, vec3(0.0)), vec3(uGrade.x)) ;
-  v = mix(vec3(luma(v)), v, uA.y * 1.10);
+  v = mix(vec3(luma(v)), v, uA.y * 0.97);
   v = agxInv(v);
   v = pow(max(v, vec3(0.0)), vec3(2.2));                      // display linear
   float wm = smoothstep(-0.15, 0.25, (v.r - v.b) / max(v.r + v.b, 1e-4));
@@ -338,7 +338,7 @@ export async function createPost(G) {
 
   let tier = TIERS[G.quality] ?? TIERS.high, M = {}, T = {}, W = 1, H = 1, frame = 0, reset = true, since = 0;
   const state = {
-    exposure: 1, saturation: 1, contrast: 1.2, temperature: 0, vignette: .75, grain: .016, sharpen: .45, bloom: .055, ca: .5, shafts: 1, motionBlur: 0,
+    exposure: 1, saturation: 1, contrast: 1.2, temperature: 0, vignette: .32, grain: .016, sharpen: .45, bloom: .055, ca: .5, shafts: 1, motionBlur: 0,
     visorFrost: 0, damage: 0, heatHaze: 0, fade: 0, fadeColor: [0.02, 0.014, 0.01], dof: { on: false, focus: 5, aperture: .5 },
   };
   const expo = [RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })];
@@ -348,7 +348,7 @@ export async function createPost(G) {
   function materials() {
     for (const k in M) M[k].dispose();
     M = {
-      taa: mk(TAA_FRAG, { ...ATM_UNIFORMS, uColor: u(null), uHist: u(null), uAO: u(null), uDynDelta: u(new THREE.Vector3()), uTexel: v2(), uJitter: v2(), uReset: u(1), uCamY: u(0), uMaxN: u(14) }, tier.ao ? { HAS_AO: 1 } : {}),
+      taa: mk(TAA_FRAG, { ...ATM_UNIFORMS, uColor: u(null), uHist: u(null), uAO: u(null), uDynDelta: u(new THREE.Vector3()), uTexel: v2(), uJitter: v2(), uReset: u(1), uCamY: u(0), uMaxN: u(18) }, tier.ao ? { HAS_AO: 1 } : {}),
       resolve: mk(RESOLVE_FRAG, { uColor: u(null), uSharp: u(0) }),
       down: mk(DOWN_FRAG, { uTex: u(null), uTexel: v2(), uFirst: u(0) }),
       up: mk(UP_FRAG, { uTex: u(null), uTexel: v2(), uMix: u(.6) }, {}, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true }),

@@ -118,7 +118,8 @@ float atmPCF(vec2 uv, float z, vec2 org, float res, int taps) {
 float atmCascade(int c, vec3 rel, vec3 n, out float edge) {
   float tw = uAtm[22][c];
   float ndl = dot(n, uAtm[0].xyz);
-  vec3 q = rel + n * tw * (1.1 + 1.6 * sqrt(max(1.0 - ndl * ndl, 0.0)));
+  float sn = sqrt(max(1.0 - ndl * ndl, 0.0));
+  vec3 q = rel + n * tw * (1.1 + 1.6 * sn) + uAtm[0].xyz * tw * 0.6 * min(sn / max(ndl, 0.12), 5.0);
   vec3 s = vec3(dot(q, uAtm[10 + c * 3].xyz) + uAtm[10 + c * 3].w, dot(q, uAtm[11 + c * 3].xyz) + uAtm[11 + c * 3].w, dot(q, uAtm[12 + c * 3].xyz) + uAtm[12 + c * 3].w);
   vec2 m = abs(s.xy - 0.5);
   edge = max(m.x, m.y);
@@ -135,6 +136,8 @@ float atmSunShadow(vec3 viewPos, mat4 vm) {
   vec3 n = normalize(cross(dFdx(rel), dFdy(rel)));
   if (!(dot(n, n) > 0.5)) n = vec3(0.0, 1.0, 0.0);
   if (dot(n, rel) > 0.0) n = -n;
+  float back = smoothstep(-0.03, 0.0, dot(n, uAtm[0].xyz)); // facets turned away from the sun: smooth-normal terminators stay clean
+  if (back <= 0.0) return 1.0;
   int cnt = int(uAtm[23].z);
   float sh = 1.0, wt = 1.0;
   for (int c = 0; c < 4; c++) {
@@ -142,7 +145,8 @@ float atmSunShadow(vec3 viewPos, mat4 vm) {
     float e, s = atmCascade(c, rel, n, e);
     if (e < 1.0) { sh -= wt * (1.0 - e) * (1.0 - s); wt *= e; }
   }
-  return clamp(sh, 0.0, 1.0);
+  if (uAtm[24].y > 1.5 && sh > 0.0) { float e, s = atmCascade(cnt - 1, rel, n, e); sh = min(sh, mix(s, 1.0, e)); }
+  return clamp(mix(1.0, sh, back), 0.0, 1.0);
 }
 #endif
 `;
@@ -222,16 +226,16 @@ if (!C.__solitary) {
 // Hand-fitted to rover panoramas and sunset sequences; radiance in units where the noon sun irradiance is ~3.3.
 // [elev deg, sun E, sun rgb, horizon rgb, zenith rgb, wide rgb, near rgb]
 const KEYS = [
-  [-20, 0, [1, .8, .7], [.0023, .0026, .0036], [.0012, .0015, .0024], [0, 0, 0], [0, 0, 0]],
-  [-11, 0, [1, .8, .7], [.0068, .0062, .0070], [.0026, .0028, .0038], [.0030, .0036, .0046], [.0004, .0012, .0026]],
+  [-20, 0, [1, .8, .7], [.0027, .0031, .0043], [.0013, .0017, .0027], [0, 0, 0], [0, 0, 0]],
+  [-11, 0, [1, .8, .7], [.0068, .0064, .0075], [.0028, .0031, .0042], [.0030, .0036, .0046], [.0004, .0012, .0026]],
   [-5, 0, [1, .8, .7], [.037, .0275, .0225], [.0110, .0094, .0096], [.026, .022, .021], [.006, .036, .072]],
   [-1.2, .02, [1, .80, .68], [.105, .072, .051], [.036, .0275, .0235], [.085, .066, .052], [.07, .35, .70]],
   [1.5, .55, [1, .82, .69], [.180, .120, .080], [.064, .046, .034], [.140, .105, .076], [.13, .74, 1.36]],
-  [5, 1.5, [1, .85, .71], [.290, .196, .121], [.108, .074, .047], [.215, .158, .104], [.38, .78, 1.08]],
-  [12, 2.6, [1, .885, .75], [.440, .300, .176], [.170, .116, .068], [.29, .204, .126], [.80, .70, .55]],
-  [28, 3.6, [1, .915, .80], [.620, .430, .252], [.250, .172, .098], [.32, .222, .131], [1.0, .78, .52]],
-  [60, 4.2, [1, .93, .83], [.700, .487, .288], [.300, .207, .118], [.32, .224, .134], [1.1, .87, .60]],
-  [90, 4.25, [1, .93, .83], [.710, .495, .292], [.310, .214, .122], [.32, .224, .134], [1.1, .87, .60]],
+  [5, 1.5, [1, .85, .71], [.300, .214, .138], [.108, .074, .047], [.215, .158, .104], [.38, .78, 1.08]],
+  [12, 2.6, [1, .885, .75], [.460, .336, .210], [.170, .116, .068], [.29, .204, .126], [.80, .70, .55]],
+  [28, 3.6, [1, .915, .80], [.650, .485, .305], [.250, .172, .098], [.32, .222, .131], [1.0, .78, .52]],
+  [60, 4.2, [1, .93, .83], [.740, .560, .358], [.300, .207, .118], [.32, .224, .134], [1.1, .87, .60]],
+  [90, 4.25, [1, .93, .83], [.750, .568, .364], [.310, .214, .122], [.32, .224, .134], [1.1, .87, .60]],
 ];
 const st = { sunE: 0, sun: [0, 0, 0], hor: [0, 0, 0], zen: [0, 0, 0], wide: [0, 0, 0], near: [0, 0, 0] };
 function keyed(e) {
@@ -260,7 +264,7 @@ const TIERS = {
 function createSunShadow(G, light) {
   const shadow = light.shadow, R = new V3(), U = new V3(), S = new V3(), focus = new V3(), fwd = new V3(), cam = new V3();
   const frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), v4 = new THREE.Vector4(), sph = new THREE.Sphere();
-  let tier, cols, rows, casc = [], due = [], cur = null, frame = 0, active = true;
+  let tier, cols, rows, casc = [], due = [], cur = null, frame = 0, active = true, terrainMask = 9, farI = 3;
   const vp = new THREE.Vector4();
 
   function configure(q) {
@@ -271,6 +275,7 @@ function createSunShadow(G, light) {
     shadowDepth.dispose(); shadowDepth.image = { width: tier.tile * cols, height: tier.tile * rows };
     shadow.map = new THREE.WebGLRenderTarget(tier.tile * cols, tier.tile * rows, { format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthTexture: shadowDepth });
     shadow.map.scissorTest = true; shadow.map.scissor.set(0, 0, 0, 0); // three's own full clear hits nothing; we clear per tile
+    farI = tier.radii.findIndex(r => r > 1000);
     casc = tier.radii.map((r, i) => {
       const c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false;
       return { i, r0: r, r, cam: c, R: new V3(), U: new V3(), S: new V3(), cx: 0, cy: 0, top: 0, range: 1, last: -1, key: '' };
@@ -292,6 +297,7 @@ function createSunShadow(G, light) {
       const u = o.userData, mt = o.material;
       // both faces cast: with three's back-face default, ground just under a rock edge would test as lit
       if (mt.shadowSide === null) mt.shadowSide = THREE.DoubleSide; else if (Array.isArray(mt)) for (const q of mt) q.shadowSide ??= THREE.DoubleSide;
+      if (o.name === 'terrain' && !(terrainMask & (cur.i === farI ? 8 : 1))) return false;
       if (u.shadowCascades !== undefined && !(u.shadowCascades & (1 << cur.i))) return false;
       if (o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh) { // three's own test, but skip whole batches of tiny things in coarse cascades
         const g = o.geometry; if (g.boundingSphere === null) g.computeBoundingSphere();
@@ -309,7 +315,11 @@ function createSunShadow(G, light) {
     frame++;
     active = light.intensity > 0.002;
     shadow.autoUpdate = active || !shadow.primed; shadow.primed = true; // one empty pass allocates the depth texture even at night
-    ATM[24 * 4 + 1] = active ? 1 : 0;
+    // relief shadows: below 30 deg the terrain is drawn into every cascade, up to 58 deg only into the rarely refreshed far one
+    // (the shader then combines it with the near cascades), above that no slope here is steep enough to cast anything
+    const el = G.sun.elevation / DEG, lowSun = el < (terrainMask & 1 ? 31 : 29) || farI < 0, reach = lowSun || el < 58;
+    terrainMask = (lowSun ? 1 : 0) | (reach ? 8 : 0);
+    ATM[24 * 4 + 1] = !active ? 0 : reach && !lowSun ? 2 : 1;
     due.length = 0;
     if (!active) return;
     camera.updateWorldMatrix(true, false);
@@ -320,7 +330,7 @@ function createSunShadow(G, light) {
     for (const c of casc) {
       const far = c.r0 > 1000;
       const moved = frame - c.last;
-      const wait = c.last < 0 ? 0 : far ? 24 : c.i === 2 ? 3 : c.i === 1 && G.quality !== 'ultra' ? 2 : 1;
+      const wait = c.last < 0 ? 0 : far ? (terrainMask & 8 ? 40 : 1e9) : c.i === 2 ? 3 : c.i === 1 && G.quality !== 'ultra' ? 2 : 1;
       c.r = far ? c.r0 : c.r0 * kz;
       const texel = 2 * c.r / tier.tile;
       if (moved >= wait || (G.shot && moved > 0)) {
@@ -448,14 +458,15 @@ void main() {
 const ENV_FRAG = /* glsl */`
 precision highp float; varying vec2 vUv;
 ${ATM_GLSL}
-uniform vec3 uGround;
+uniform vec3 uGround; uniform float uGain;
 void main() {
   float a = (vUv.x - 0.5) * 6.2831853, b = (vUv.y - 0.5) * 3.14159265;
   vec3 d = vec3(cos(a) * cos(b), sin(b), sin(a) * cos(b));
-  vec3 g = uGround * (1.0 + 0.12 * dot(d.xz, -uAtm[0].xz)); // ground looks brighter with the sun behind you
+  // bounce: full strength from the open ground further out, weak from straight below (own shadow, contact)
+  vec3 g = uGround * (1.0 + 0.15 * dot(d.xz, -uAtm[0].xz)) * mix(1.0, 0.42, smoothstep(-0.15, -0.95, d.y));
   vec3 near = mix(g, atmSky(d, 0.35), 0.18);
-  vec3 c = d.y > 0.0 ? atmSky(d, 0.35) : mix(near, g, smoothstep(0.0, -0.25, d.y));
-  gl_FragColor = vec4(mix(near, c, smoothstep(0.0, 0.03, abs(d.y))), 1.0);
+  vec3 c = d.y > 0.0 ? atmSky(d, 1.0) + uAtm[3].rgb * 0.55 * pow(max(dot(d, uAtm[0].xyz), 0.0), 3.0) : mix(near, g, smoothstep(0.0, -0.25, d.y));
+  gl_FragColor = vec4(mix(near, c, smoothstep(0.0, 0.03, abs(d.y))) * uGain, 1.0);
 }`;
 const FS_VERT = 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const MILKY_FRAG = /* glsl */`
@@ -529,7 +540,7 @@ export async function createSky(G) {
   // --- image based ambient
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envSrc = new THREE.WebGLRenderTarget(256, 128, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping }); envSrc.texture.mapping = THREE.EquirectangularReflectionMapping;
-  const envMat = new THREE.ShaderMaterial({ vertexShader: FS_VERT, fragmentShader: ENV_FRAG, uniforms: { ...ATM_UNIFORMS, uGround: { value: new V3() } }, depthTest: false, depthWrite: false });
+  const envMat = new THREE.ShaderMaterial({ vertexShader: FS_VERT, fragmentShader: ENV_FRAG, uniforms: { ...ATM_UNIFORMS, uGround: { value: new V3() }, uGain: { value: 1 } }, depthTest: false, depthWrite: false });
   let envRT = null, envLum = -1, envEl = 99, envT = -9;
 
   const env = G.env;
@@ -546,7 +557,7 @@ export async function createSky(G) {
     const k = keyed(el), d = dust, s = smooth(0, .75, d), h = Math.pow(sat(d), .8);
     // storm: single scattering albedo makes deep dust orange-brown; the sky flattens and dims
     const day = LUM(...k.hor), thick = smooth(.15, 1, d);
-    const sr = [1.0, .56, .235], dim = lerp(1.05, .30, thick);
+    const sr = [1.0, .52, .200], dim = lerp(1.0, .22, thick);
     for (let c = 0; c < 3; c++) storm[c] = sr[c] * day * dim * 1.25;
     const H = [0, 0, 0], Z = [0, 0, 0], W = [0, 0, 0], N = [0, 0, 0];
     for (let c = 0; c < 3; c++) {
@@ -578,7 +589,7 @@ export async function createSky(G) {
     const L = lerp(900, 5200, smooth(0, 14, el)) * tSun * smooth(-1.2, .2, el);
     setA(25, L * lerp(.92, 1, 1 - low), L * lerp(.97, .97, low), L * lerp(1.02, .90, 1 - low), Math.cos(.19 * DEG));
     const night = 1 - smooth(-13, -5, el), clear = Math.pow(1 - s, 3);
-    env.night = night;
+    env.night = night; envMat.uniforms.uGain.value = lerp(1, 3.2, night); // moonless, but playable
     // averages for unlit effects
     env.horizonColor.setRGB(H[0] + W[0] * .15, H[1] + W[1] * .15, H[2] + W[2] * .15);
     env.skyColor.setRGB(...[0, 1, 2].map(c => Z[c] * .55 + H[c] * .45 + W[c] * .16));

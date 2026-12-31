@@ -45,10 +45,10 @@ def slerp(a, b, t):
     if t.ndim: t = t[..., None]
     return qmul(a, qexp(qlog(qmul(qinv(a), b))*t))
 def qbetween(a, b):
-    a = np.asarray(a, float); b = np.asarray(b, float)
-    a = a/np.linalg.norm(a, axis=-1, keepdims=True); b = b/np.linalg.norm(b, axis=-1, keepdims=True)
-    c = np.cross(a, b); w = 1+np.sum(a*b, -1, keepdims=True)
-    return qn(np.concatenate(np.broadcast_arrays(c, w)[:1]+[np.broadcast_to(w, c.shape[:-1]+(1,))], -1) + np.array([0, 0, 0, 1e-9]))
+    """shortest rotation taking unit vectors a to b (batched)"""
+    a, b = np.broadcast_arrays(np.asarray(a, float), np.asarray(b, float)); c = np.cross(a, b); w = 1+np.sum(a*b, -1, keepdims=True)
+    return qn(np.concatenate([c, w], -1)+np.array([0, 0, 0, 1e-9]))
+
 def qfrombasis(x, y, z):
     """columns x,y,z (orthonormal) -> quaternion"""
     from scipy.spatial.transform import Rotation as R

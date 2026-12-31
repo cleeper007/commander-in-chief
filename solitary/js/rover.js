@@ -336,11 +336,11 @@ export async function createRover(G) {
     return best?.pos ?? api.pos.clone().add(new THREE.Vector3(1.6, 0, 0));
   };
   // the player object is a child of the seat anchor, so boarding is a little path in seat space: ground -> step -> sill -> seat
-  const smooth = t => t * t * (3 - 2 * t), PATH = [[1.02, -0.6, 0.42], [0.46, -0.24, 0.40], [0.12, 0, 0.16], [0, 0, 0]].map(a => new THREE.Vector3(...a));
+  const smooth = t => t * t * (3 - 2 * t), PATH = [[1.02, -0.6, 0.42], [0.46, -0.24, 0.40], [0.34, -0.04, 0.26], [0, 0, 0]].map(a => new THREE.Vector3(...a));
   const tween = (secs, fn) => new Promise(r => { let t = 0; fn(0); const off = G.events.on('roverTick', d => { t = Math.min(1, t + d / secs); fn(t); if (t >= 1) { off(); r(); } }); });
   const along = (pts, t, out) => { const n = pts.length - 1, f = Math.min(n - 1e-6, t * n), i = f | 0, k = smooth(f - i); out.lerpVectors(pts[i], pts[i + 1], k); out.y += Math.sin(k * Math.PI) * 0.09 * (i < 2 ? 1 : 0); return out; };
   const nearSide = pos => { root.updateMatrixWorld(true); return root.worldToLocal(t0.copy(pos)).x >= 0 ? 1 : -1; };
-  const sidePath = side => side > 0 ? PATH : [new THREE.Vector3(-1.74, -0.6, 0.42), new THREE.Vector3(-1.18, -0.24, 0.40), new THREE.Vector3(-0.62, 0, 0.30), PATH[3]];
+  const sidePath = side => side > 0 ? PATH : [new THREE.Vector3(-1.74, -0.6, 0.42), new THREE.Vector3(-1.18, -0.24, 0.40), new THREE.Vector3(-0.98, -0.04, 0.30), PATH[3]];
   api.enter = async () => {
     if (api.driving || busy || !api.enabled) return false; busy = true; hold.busy = true;
     try {
@@ -349,7 +349,7 @@ export async function createRover(G) {
         const pts = sidePath(nearSide(P.pos)), yaw0 = Math.atan2(Math.sin((P.yaw || 0) - api.yaw), Math.cos((P.yaw || 0) - api.yaw)), first = seat.worldToLocal(P.pos.clone()); if (first.length() < 3) pts[0] = first; else pts[0] = pts[0].clone();
         P.seat(seat); api.cameraTarget.active = true; const o = P.object; let sat = false; P.play('mount', { speed: 1.1, fadeIn: 0.12, lock: true });
 await tween(1.95, t => { // 'mount' is two high steps (1.1 s): ground -> step -> sill, then turn and sit
-          const k = t < 0.56 ? t / 0.56 * 2 / 3 : 2 / 3 + (t - 0.56) / 0.44 / 3; if (t > 0.54 && !sat) { sat = true; P.play('sit_enter', { start: 0.25, speed: 1.5, fadeIn: 0.3, lock: true }); }
+          const k = t < 0.56 ? t / 0.56 * 2 / 3 : 2 / 3 + (t - 0.56) / 0.44 / 3; if (t > 0.47 && !sat) { sat = true; P.play('sit_enter', { start: 0.45, speed: 1.35, fadeIn: 0.28, lock: true }); }
           along(pts, k, o.position); o.rotation.set(0, yaw0 * (1 - smooth(clamp((t - 0.3) / 0.45, 0, 1))), 0);
         });
         o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); P.play('drive', { loop: true, fadeIn: 0.35, lock: true });

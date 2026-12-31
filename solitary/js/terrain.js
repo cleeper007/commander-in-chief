@@ -105,6 +105,8 @@ export async function createTerrain(G) {
     return soil * (.16 + .84 * p) * (1 - .5 * s) + p * (s * detSample(x, z, 1) + r * (1 - s) * detSample(x, z, 2) * 1.6);
   }
   const height = (x, z) => base(x, z) + detail(x, z);
+  // pebble lag patches, same expression as the gravel layer in the ground shader
+  const gravel = (x, z) => sstep(.42, .60, detSample(x * .33 + z * .19 + 7, z * .33 - x * .19 + 3, 3) + (detSample(x, z, 3) - .5) * .55 + (.5 - maskAt(x, z, 3)) * .25);
   function normal(x, z, out = new THREE.Vector3(), e = .25) { return out.set(height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)).normalize(); }
   const slope = (x, z) => { const e = 1; return Math.atan(Math.hypot(base(x + e, z) - base(x - e, z), base(x, z + e) - base(x, z - e)) / (2 * e)); };
   function surface(x, z) {
@@ -114,8 +116,8 @@ export async function createTerrain(G) {
 
   // ---------------------------------------------------------------- quadtree LOD
   const R = { low: 4.6, medium: 5.2, high: 6.0, ultra: 8.0 }; let lodR = R[G.quality] ?? 6;
-  const ranges = new Float32Array(16);
-  const setRanges = () => { for (let k = 0; k < 16; k++) ranges[k] = LEAF * GRID * (1 << k) * lodR * (k < 7 ? 1 : 1 + Math.min(.8, (k - 6) * .2)); }; setRanges();
+  const ranges = new Float32Array(16), rangesS = new Float32Array(16); let act = ranges;
+  const setRanges = () => { for (let k = 0; k < 16; k++) ranges[k] = LEAF * GRID * (1 << k) * lodR * (k < 7 ? 1 : 1 + Math.min(.8, (k - 6) * .2)), rangesS[k] = LEAF * GRID * (1 << k) * Math.max(4.2, lodR * .5); }; setRanges();
   const instData = new Float32Array(MAXI * 4), instTex = T(instData, INST_W, INST_H, THREE.RGBAFormat, THREE.FloatType);
   const yb = new Map();
   function bounds(lv, ix, iz) { // y range for a node, cached
@@ -134,7 +136,7 @@ export async function createTerrain(G) {
     if (x0 >= OUTER || z0 >= OUTER || x0 + S <= -OUTER || z0 + S <= -OUTER) return;
     const b = bounds(lv, ix, iz); if (!vis(x0, b[0], z0, x0 + S, b[1], z0 + S)) return;
     const dx = Math.max(x0 - cam.x, 0, cam.x - x0 - S), dz = Math.max(z0 - cam.z, 0, cam.z - z0 - S), d = Math.sqrt(dx * dx + dz * dz + camH * camH);
-    if (lv > minL && d < ranges[lv - 1] || S > 8192) { const a = ix * 2, c = iz * 2; walk(lv - 1, a, c, minL); walk(lv - 1, a + 1, c, minL); walk(lv - 1, a, c + 1, minL); walk(lv - 1, a + 1, c + 1, minL); return; }
+    if (lv > minL && d < act[lv - 1] || S > 8192) { const a = ix * 2, c = iz * 2; walk(lv - 1, a, c, minL); walk(lv - 1, a + 1, c, minL); walk(lv - 1, a, c + 1, minL); walk(lv - 1, a + 1, c + 1, minL); return; }
     if (cursor >= MAXI) return;
     const o = cursor++ * 4; instData[o] = x0; instData[o + 1] = z0; instData[o + 2] = S / GRID; instData[o + 3] = lv;
   }
@@ -143,7 +145,7 @@ export async function createTerrain(G) {
     pm.multiplyMatrices(viewCam.projectionMatrix, viewCam.matrixWorldInverse); fr.setFromProjectionMatrix(pm, viewCam.coordinateSystem, viewCam.reversedDepth);
     fr.planes.forEach((p, i) => { pl[i * 4] = p.normal.x; pl[i * 4 + 1] = p.normal.y; pl[i * 4 + 2] = p.normal.z; pl[i * 4 + 3] = p.constant; });
     // coarse cascades cannot resolve fine triangles, do not pay for them
-    const tex = shadow ? (viewCam.right - viewCam.left) / 2048 : 0, minL = tex > .4 ? Math.min(5, Math.round(Math.log2(tex / 1.2 / LEAF))) : 0;
+    const tex = shadow ? (viewCam.right - viewCam.left) / 2048 : 0, minL = shadow ? Math.max(1, Math.min(5, Math.round(Math.log2(tex / 1.2 / LEAF)))) : 0; act = shadow ? rangesS : ranges;
     const start = cursor; for (const a of [-1, 0]) for (const b of [-1, 0]) walk(15, a, b, minL);
     return start;
   }
@@ -161,12 +163,12 @@ export async function createTerrain(G) {
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
 
   const uniforms = {
-    uInst: { value: instTex }, uHeight: { value: heightTex }, uDetail: { value: detailTex }, uInstOff: { value: 0 }, uCamT: { value: camU }, uRanges: { value: ranges },
+    uInst: { value: instTex }, uHeight: { value: heightTex }, uDetail: { value: detailTex }, uInstOff: { value: 0 }, uCamT: { value: camU }, uRanges: { value: ranges, shadow: rangesS },
     uL0: { value: new THREE.Vector4(Li.base, Li.q, Li.half, Li.step) }, uL1: { value: new THREE.Vector4(Lm.base, Lm.q, Lm.half, Lm.step) }, uL2: { value: new THREE.Vector4(Lf.base, Lf.q, Lf.half, Lf.step) },
     uPads: { value: new THREE.Vector4(padS[0], padS[1], padL[0], padL[1]) }, uSunT: { value: G.sun.dir }, uTime: { value: 0 },
   };
   const mat = await createGroundMaterial(G, { uniforms, W, HH, L, mask, T, base });
-  const mesh = new THREE.Mesh(geo, mat.surface); mesh.customDepthMaterial = mat.depth; mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'terrain'; mesh.matrixAutoUpdate = false;
+  const mesh = new THREE.Mesh(geo, mat.surface); mesh.customDepthMaterial = mat.depth; mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'terrain'; mesh.matrixAutoUpdate = false;
   const flush = (start, m) => { geo.instanceCount = Math.max(cursor - start, 0); count = geo.instanceCount; uniforms.uInstOff.value = start; instTex.needsUpdate = true; m.uniformsNeedUpdate = true; };
   mesh.onBeforeRender = (r, s, c) => { begin(c); flush(select(c, false), mat.surface); T_.stats.nodes = count; T_.stats.tris = count * GRID * GRID * 2; };
   mesh.onBeforeShadow = (r, o, c, sc) => { begin(c); flush(select(sc, true), mat.depth); T_.stats.shadowTris = count * 512; };
@@ -174,7 +176,7 @@ export async function createTerrain(G) {
   G.events.on('quality', q => { lodR = R[q] ?? 6; setRanges(); mat.setQuality?.(q); });
 
   const T_ = {
-    mesh, meta, sites, height, normal, slope, surface, baseHeight: base, sand: (x, z) => maskAt(x, z, 1), rockiness: (x, z) => maskAt(x, z, 2), albedo: (x, z) => maskAt(x, z, 0), dust: (x, z) => maskAt(x, z, 3), padFactor: padF,
+    mesh, meta, sites, height, normal, slope, surface, gravel, baseHeight: base, sand: (x, z) => maskAt(x, z, 1), rockiness: (x, z) => maskAt(x, z, 2), albedo: (x, z) => maskAt(x, z, 0), dust: (x, z) => maskAt(x, z, 3), padFactor: padF,
     uniforms, stats: {}, radius: 1900, ranges, material: mat.surface,
     addTrack: (x, z, dx, dz, kind) => mat.tracks?.add(x, z, dx, dz, kind),
     raycast(o, d, max = 500) { let t = 0; for (let i = 0; i < 200 && t < max; i++) { const h = o.y + d.y * t - height(o.x + d.x * t, o.z + d.z * t); if (h < .02) return t; t += Math.max(.1, h * .5); } return -1; },

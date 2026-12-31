@@ -38,8 +38,8 @@ def build(name, geo, mat, parent=arm, prune=1):
     V, N, T, U, w = np.concatenate(V), np.concatenate(N), np.concatenate(T), np.concatenate(U), np.concatenate(WW)
     # drop degenerate triangles
     a = np.linalg.norm(np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]), axis=1); T = T[a > 1e-9]
-    me = bpy.data.meshes.new(name); me.from_pydata(V.tolist(), [], T.tolist()); uv = me.uv_layers.new(name='UVMap'); li = np.zeros(len(me.loops), 'i4'); me.loops.foreach_get('vertex_index', li); q = U[li].copy(); q[:, 1] = 1 - q[:, 1]; uv.data.foreach_set('uv', q.astype('f4').ravel())
-    me.polygons.foreach_set('use_smooth', np.ones(len(T), bool)); me.materials.append(mat); me.normals_split_custom_set_from_vertices(N.astype(float) / np.linalg.norm(N, axis=1, keepdims=True)); me.update()
+    me = bpy.data.meshes.new(name); me.from_pydata(V.tolist(), [], T.tolist()); me.validate(verbose=False); uv = me.uv_layers.new(name='UVMap'); li = np.zeros(len(me.loops), 'i4'); me.loops.foreach_get('vertex_index', li); q = U[li].copy(); q[:, 1] = 1 - q[:, 1]; uv.data.foreach_set('uv', q.astype('f4').ravel())
+    me.polygons.foreach_set('use_smooth', np.ones(len(me.polygons), bool)); me.materials.append(mat); me.normals_split_custom_set_from_vertices(N.astype(float) / np.linalg.norm(N, axis=1, keepdims=True)); me.update()
     ob = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(ob)
     for j, b in enumerate(BONES):
         ii = np.where(w[:, j] > 0)[0]

@@ -100,3 +100,6 @@ GLB: geometry compressed with EXT_meshopt_compression + KHR_mesh_quantization, W
 Agent ids for SendMessage: TERRAIN a0f376af5f2dde07f, LIGHT a87c8c9114a302beb, SUIT a846dd0b870ea7a68, ANIM a3c1eb4a62ba2b721, STATION aa7da9af8305ae24b, PROPS aa2033b68296b3cdb, GAME a9fe351c19c6dbba6, FX a2e98ad3384ea1b99.
 Interface notes live in docs/NOTES-<owner>.md (light, fx, ...). Read those first; message only when essential.
 FX in brief: G.fx.burst(kind,pos,{dir,vel,scale,count}); G.fx.emitter(kind,{pos,dir,rate}) for wheel/drill/vent/steam/sparks/retro; G.audio.play(name,{pos,vol,rate}), G.audio.loop(name,on,{pos,vol}), G.audio.music(mood).
+
+## Addendum: the CPU is crowded
+Full-game software-GL shots now take 100 s+. Unless you need detail, use `--w 640 --h 360`, `q=low`, `warm=3` and `only=` with the modules you need; run at most ONE browser at a time per agent; put browser runs through tools/heavy.sh as well when load average > 8. Final beauty checks can stay large.

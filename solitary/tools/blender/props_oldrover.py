@@ -71,7 +71,7 @@ def drift(cx, cz, rx, rz, h, yaw, seed, n=30, m=14):
     def f(u, v):
         a = u * tau; r = v; x, z = cos(a) * r * rx * (1.5 if cos(a) > 0 else .8), sin(a) * r * rz; hh = h * (1 - r ** 1.6) * (1 + .35 * mn.noise(Vector((x * 1.6 + seed, z * 1.6, 0)))) - .10 * r ** 3 - .02 + .012 * mn.noise(Vector((x * 7, z * 7, seed))); return (cx + x * c + z * s, hh, cz + x * s - z * c)
     k.grid(lambda u, v: f(1 - u, max(.02, v)), n, m, 'soil', closed_u=True, ang=80)
-drift(1.12, 1.22, .72, .50, .42, -.4, 1); drift(-1.12, 1.18, .55, .42, .15, -.4, 5); drift(1.15, .05, .60, .46, .26, -.4, 9); drift(1.10, -1.15, .65, .45, .24, -.4, 14); drift(.35, .35, 1.7, .8, .26, -.35, 21, 36, 18); drift(-1.1, -.1, .5, .4, .10, -.4, 31)
+drift(1.12, 1.22, .80, .50, .30, -.4, 1); drift(-1.12, 1.18, .55, .42, .15, -.4, 5); drift(1.15, .05, .60, .46, .20, -.4, 9); drift(1.10, -1.15, .65, .45, .24, -.4, 14); drift(.35, .35, 1.7, .8, .17, -.35, 21, 36, 18); drift(-1.1, -.1, .5, .4, .10, -.4, 31)
 k.build(); bk = f'{TMP}/oldrover_bake.png'
 if not FAST: os.environ['BAKEQ'] = '66'; k.bake(bk, 1024, dist=.5, tight=.05, samples=int(os.environ.get('SPP', 40)), skydist=1.5)
 k.export(f'{ROOT}/assets/models/oldrover.glb', bk if not FAST else None)

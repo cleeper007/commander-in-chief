@@ -5,11 +5,12 @@ import { createSetpieces } from './setpieces.js';
 /** tiny DOM builder: h('div.cls', {attrs, onclick}, ...children) */
 export function h(sel, props, ...kids) {
   const [tag, ...cls] = sel.split('.'); const e = document.createElement(tag || 'div'); if (cls.length) e.className = cls.join(' ');
-  if (props && (typeof props !== 'object' || props.nodeType || Array.isArray(props))) { kids.unshift(props); props = null; }
+  if (props != null && props !== false && (typeof props !== 'object' || props.nodeType || Array.isArray(props))) { kids.unshift(props); props = null; }
   for (const k in props) { const v = props[k]; if (v == null || v === false) continue; if (k.startsWith('on')) e[k] = v; else if (k === 'style') e.style.cssText = v; else if (k === 'html') e.innerHTML = v; else e.setAttribute(k, v === true ? '' : v); }
   for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
   return e;
 }
+export const fill = (e, ...k) => { e.replaceChildren(...k.flat(4).filter(c => c != null && c !== false)); return e; };
 export const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export const fmtDist = m => m < 995 ? `${m < 100 ? Math.round(m) : Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
 export const fmtHour = t => { const m = Math.floor(((t % 24) + 24) % 24 * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
@@ -38,7 +39,7 @@ export async function createUI(G) {
     warn: h('div.warn.gone', { role: 'alert' }), caption: h('div.caption.gone', { 'aria-live': 'polite' }), toasts: h('div.toasts', { 'aria-live': 'polite' }),
     prompt: h('div.prompt.gone', h('div.key', { html: keyRing }), h('span.pt', h('b'), h('small', 'Hold'))), mark: h('div.mark.gone', { html: '<div><svg viewBox="0 0 22 22"><path d="M11 2l7 9-7 9-7-9z" fill="none" stroke="#dbe35a" stroke-width="2.200"/><circle cx="11" cy="11" r="2" fill="#dbe35a"/></svg><span class="num"></span></div>' }),
   };
-  const touch = h('div.touch');
+  const touch = h('div.pads');
   const hud = h('div.hud.off', el.compass, el.goal, el.mark, el.vit, el.low, el.clock, el.drive, el.toasts, el.warn, el.caption, el.prompt, touch);
   root.append(hud);
   const ring = el.prompt.querySelector('.r'), keyT = el.prompt.querySelector('.key span'), pText = el.prompt.querySelector('.pt b'), pHint = el.prompt.querySelector('.pt small'), markT = el.mark.querySelector('span');
@@ -62,7 +63,7 @@ export async function createUI(G) {
   U.top = () => [...live.values()].at(-1) ?? null;
   const sync = () => {
     const names = [...live.keys()];
-    G.paused = names.some(n => PAUSE.has(n)); G.controller && (G.controller.uiOpen = names.length > 0);
+    for (const s of live.values()) s.el.classList.toggle('under', s !== U.top()); G.paused = names.some(n => PAUSE.has(n)); G.controller && (G.controller.uiOpen = names.length > 0);
     hud.classList.toggle('off', !G.started || hide || names.some(n => n !== 'card' || true) || !!G.setpieces?.busy);
     if (names.length && document.pointerLockElement) document.exitPointerLock?.();
   };
@@ -71,7 +72,7 @@ export async function createUI(G) {
     if (live.has(name)) U.close(name, true); const s = screens[name]?.(arg); if (!s) return null;
     s.name = name; s.back = document.activeElement; live.set(name, s); s.el.classList.add('scr'); root.append(s.el); sync();
     if (!['title', 'card', 'radio'].includes(name)) sfx('open');
-    requestAnimationFrame(() => (s.el.querySelector('[data-first]') ?? s.el.querySelector('button:not(:disabled),[tabindex="0"]'))?.focus({ preventScroll: true })); return s;
+    requestAnimationFrame(() => (s.nofocus ? null : s.el.querySelector('[data-first]') ?? s.el.querySelector('button:not(:disabled),[tabindex="0"]'))?.focus({ preventScroll: true })); return s;
   };
   U.close = (name, quiet) => { const s = name ? live.get(name) : U.top(); if (!s) return; live.delete(s.name); s.close?.(); s.el.remove(); sync(); if (!quiet) sfx('close'); if (live.size) { const t = U.top(); (t.el.contains(s.back) ? s.back : t.el.querySelector('button:not(:disabled)'))?.focus?.({ preventScroll: true }); } else if (G.started) document.getElementById('view')?.focus?.({ preventScroll: true }); };
   U.closeAll = () => { for (const n of [...live.keys()].reverse()) U.close(n, true); };
@@ -145,8 +146,8 @@ export async function createUI(G) {
       else if (kind === 'home') { for (const [w2, yy] of [[8, 4], [6, -.5], [3.6, -5]]) { cx.moveTo(x + w2, y + yy); cx.ellipse(x, y + yy, w2, 2, 0, 0, 7); } cx.fill(); }
       else if (kind === 'mule') { cx.rect(x - 7, y - 4, 14, 5); cx.fill(); cx.beginPath(); for (const k of [-5, 0, 5]) { cx.moveTo(x + k + 2, y + 3.5); cx.arc(x + k, y + 3.5, 2, 0, 7); } cx.fill(); }
       else { cx.moveTo(x, y - 7); cx.lineTo(x + 5.5, y); cx.lineTo(x, y + 7); cx.lineTo(x - 5.5, y); cx.closePath(); cx.stroke(); }
-      cx.textAlign = edge > 0 ? 'right' : edge < 0 ? 'left' : 'center'; if (main || Math.abs(x - W / 2) < W * .32) cx.fillText(fmtDist(d), edge ? x - edge * 12 : x, edge ? y + 5 : y + 21); cx.textAlign = 'center'; };
-    if (S() && !S().indoors) mk({ x: 0, z: 0 }, 'home'); const r2 = G.rover?.pos; if (r2 && !G.rover.driving && M()?.state?.idx > 3) mk(r2, 'mule'); if (o?.pos) mk(o.pos, 'goal', true); cx.globalAlpha = 1;
+      cx.textAlign = edge > 0 ? 'right' : edge < 0 ? 'left' : 'center'; if (main) mainX = x; if (main || (Math.abs(x - W / 2) < W * .32 && Math.abs(x - mainX) > 54)) cx.fillText(fmtDist(d), edge ? x - edge * 12 : x, edge ? y + 5 : y + 21); cx.textAlign = 'center'; };
+    let mainX = -999; if (o?.pos) mk(o.pos, 'goal', true); if (S() && !S().indoors) mk({ x: 0, z: 0 }, 'home'); const r2 = G.rover?.pos; if (r2 && !G.rover.driving && M()?.state?.idx > 3) mk(r2, 'mule'); cx.globalAlpha = 1;
   }
   const project = (q, y = 0) => { v3.set(q.x, (q.y ?? 0) + y, q.z).project(G.camera); return v3.z > 1 || v3.z < -1 ? null : { x: (v3.x * .5 + .5) * innerWidth, y: (-v3.y * .5 + .5) * innerHeight }; };
 
@@ -223,7 +224,8 @@ export async function createUI(G) {
     if (name === 'hud') { if (arg === 'warn') s.warn('x', 'Turn back now. The nearest air is 3 minutes away at a walk.', 2, true); return; }
     if (name === 'death') return U.open('death', { cause: arg ?? 'air' }); if (name === 'ending') return U.open('ending', { kind: arg ?? 'landed', ...M().ENDINGS[arg ?? 'landed'], stats: { ...M().stats(), walked: 14210, driven: 9120, clay: 240, panels: 31, sols: 14, lowestO2: 7 } });
     if (name === 'card') return U.open('card', { sol: 216, text: 'Did the sums on water again. They came out the same. I do not know what I expected.', sleep: { hours: 9.4, ate: 1, d: { battery: -14, o2: .6, water: -2.1 } } });
-    if (name === 'photo') return U.photo(); if (name === 'radio') return U.open('radio', { script: arg ?? 'contact', fast: true });
+    document.body.classList.toggle('photo', name === 'photo'); if (name === 'photo') return U.photo(); if (name === 'radio') return U.open('radio', { script: arg ?? 'contact', fast: true });
+    if (['bench', 'sleep', 'station', 'pack'].includes(name)) { G.player?.teleport?.(-1.8, .7, -1.2, 0); s.indoors = true; }
     if (['map', 'station', 'suit', 'pack', 'log', 'tasks'].includes(name)) return U.open('wrist', { tab: name }); U.open(name, { tab: arg });
   }
   return U;

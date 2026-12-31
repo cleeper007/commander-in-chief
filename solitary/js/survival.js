@@ -15,7 +15,7 @@ export const RATE = {
   powerDay: 4.5, powerCold: 8.5, lamp: 2.5,
   energy: 2.6, water: 3.0, rest: 3.4,
   panelKW: 1.0,
-  load: { base: 0.35, heat: 0.45, oxygenator: 0.9, greenhouse: 0.4, oven: 2.0 },
+  load: { base: 0.3, heat: 0.5, oxygenator: 0.9, greenhouse: 0.4, oven: 2.0 },
   o2make: 0.09, breathe: 0.035, tank: 0.5, waterPer100: 2.6, waterPlant: 0.12,
   ovenHours: 3, litresPerBag: 2,
 };
@@ -343,7 +343,7 @@ export async function createSurvival(G) {
       if (!dt || !G.missions?.state?.running || S.dead || S.sleeping) return;
       const h = dt * G.time.hoursPerSecond * (G.time.scale ?? 1), p = G.player?.pos;
       S.seated = !!(G.rover && (G.rover.driving || G.rover.occupied || G.player?.seated));
-      S.indoors = !!(p && !S.seated && indoorsAt(p.x, p.z));
+      S.indoors = !!(p && !S.seated && (G.world?.roomAt ? G.world.roomAt(p) : indoorsAt(p.x, p.z)));
       if (S.indoors !== wasIn) { if (wasIn !== null || S.indoors) { emit('indoors', S.indoors); if (S.indoors) G.inventory?.stow?.(); } wasIn = S.indoors; }
       S.temp = temperature(G.time.hour, G.env?.dust ?? 0); S.stats.coldest = Math.min(S.stats.coldest, S.indoors ? 0 : S.temp);
       const v = S.seated ? 0 : G.player?.speed ?? 0; S.stats.walked += v * dt; if (S.seated) S.stats.driven += Math.abs(G.rover.speed ?? 0) * dt;

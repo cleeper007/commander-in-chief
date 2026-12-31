@@ -17,7 +17,7 @@ def clean(a):
         k=N/1400; d=np.hypot((x-cx*k+N/2)%N-N/2,(y-cy*k+N/2)%N-N/2); w=np.clip((r*k-d)/6,0,1); s=np.roll(a,(-int(dy*k),-int(dx*k)),(0,1)); w=w[...,None] if a.ndim==3 else w; b=b*(1-w)+s*w
     return b
 # palette (albedo). lit by a warm sun these land on the sampled butterscotch / rust-brown of the reference
-SOIL=hx('#9c6f4d'); SOIL_HI=hx('#b8926b'); SOIL_LO=hx('#694834'); SAND=hx('#7b5f49'); BASALT=hx('#6b6a66'); PALE=hx('#c2aa8b'); ROCK=hx('#a08165'); ROCKD=hx('#5e4c3f')
+v3=lambda *a: np.array(a); SOIL=v3(.30,.186,.111); SOIL_HI=v3(.43,.295,.19); SOIL_LO=v3(.14,.086,.052); SAND=v3(.195,.132,.088); BASALT=v3(.150,.150,.146); PALE=v3(.52,.415,.295); ROCK=v3(.34,.238,.158); ROCKD=v3(.12,.086,.061)
 def ratio(L,s,g,lo,hi):
     r=L/np.maximum(wg(L,s),1e-4); return np.clip(r,lo,hi)**g
 def save(i,col,nr,h):

@@ -645,11 +645,15 @@ export async function createFx(G) {
   /* --- airburst sequence */
   let ab = null;
   function airburst(pos, o = {}) {
-    const p = new V3().copy(pos), dist = p.distanceTo(G.camera.position), k = o.scale ?? clamp(dist / 1400, .25, 3), dir = new V3().copy(o.dir ?? new V3(-.75, -.42, .3)).normalize();
+    const p = new V3().copy(pos);
+    if (p.y - gy(p.x, p.z, 0) < 60) { // a ground target was given: put the burst in the sky beyond it, where the camera can see it
+      o = { target: new V3(G.player?.pos?.x ?? p.x, 0, G.player?.pos?.z ?? p.z), boomDelay: 1.5, ...o }; const c = G.camera.position, e = G.camera.matrixWorld.elements; t1.set(-e[8], 0, -e[10]); if (t1.lengthSq() < .01) t1.set(p.x - c.x, 0, p.z - c.z); t1.normalize(); p.copy(c).addScaledVector(t1, 1500); p.y = c.y + 400; o.dir ??= new V3(t1.x * .25 - t1.z * .8, -.36, t1.z * .25 + t1.x * .8);
+    }
+    const dist = p.distanceTo(G.camera.position), k = o.scale ?? clamp(dist / 1400, .25, 3), dir = new V3().copy(o.dir ?? new V3(-.75, -.42, .3)).normalize();
     const g0 = o.target ? new V3().copy(o.target) : new V3(G.player?.pos.x ?? 0, 0, G.player?.pos.z ?? 0), frags = [];
     for (let i = 0; i < 16; i++) { // fragments aimed at the ground around the station
       const a = rnd() * TAU, r = (i < 7 ? rr(16, 60) : rr(70, 380)), tx = g0.x + Math.cos(a) * r, tz = g0.z + Math.sin(a) * r, to = new V3(tx, gy(tx, tz), tz), fl = rr(1.7, 3.2) + i * .05; frags.push({ from: p, to, t0: .05 + rnd() * .35, fl, hit: false, w: rr(.7, 1.6), smoke: 0, bow: new V3(rs(1), rnd() * .7, rs(1)).multiplyScalar(dist * .10), k: i < 7 ? rr(.7, 1.5) : rr(1.2, 2.8), seed: rnd() }); }
-    ab = { p, dir, k, dist, t: 0, entry: o.entry ?? 1.7, frags, flashed: false, boomed: false, impacted: false, trail: 0, boomDelay: Math.min(dist / 240, 3.2) };
+    ab = { p, dir, k, dist, t: 0, entry: o.entry ?? 1.7, frags, flashed: false, boomed: false, impacted: false, trail: 0, boomDelay: o.boomDelay ?? Math.min(dist / 240, 3.2) };
     { const L = 5200 * k; t1.copy(p).addScaledVector(dir, -L); t2.copy(p).lerp(t1, .5); trails.add(t1, t2, p, time, ab.entry, 7 * k, 26 * k, 26, .85); for (const f of frags) { f.ctl = new V3().copy(p).lerp(f.to, .5).add(f.bow); trails.add(p, f.ctl, f.to, time + ab.entry + f.t0, f.fl, 7 * k * f.w, 1.1 * f.w, rr(9, 15), .8); } } G.events.emit('fx:airburst', { phase: 'entry', pos: p }); G.audio?.play?.('meteor_entry', { vol: .8 }); return ab;
   }
   const bez = (f, s, out) => { const a = 1 - s; out.copy(f.from).multiplyScalar(a * a).addScaledVector(f.ctl, 2 * a * s).addScaledVector(f.to, s * s); return out; };
@@ -759,7 +763,7 @@ export async function createFx(G) {
       airU.uInvProj.value.copy(cam.projectionMatrixInverse); airU.uCamW.value.copy(cam.matrixWorld);
       const old = r.getRenderTarget(), ac = r.autoClear, ca = r.getClearAlpha(), xr = r.shadowMap.autoUpdate; r.getClearColor(prevClear); r.autoClear = false; r.shadowMap.autoUpdate = false; r.setClearColor(0x000000, 0);
       r.setRenderTarget(rt); r.clear(true, false, false); r.render(soft, cam);
-      comp.material.uniforms.tFx.value = rt.texture; comp.material.uniforms.uBlur.value.set(1 / w, 1 / h, clamp(Math.max(airU.uAir.value.y * 2, airU.uAir.value.x * 1.2, airU.uAir.value.z * .8))); r.setRenderTarget(colorRT ?? null); r.render(compScene, compCam);
+      comp.material.uniforms.tFx.value = rt.texture; comp.material.uniforms.uBlur.value.set(1 / w, 1 / h, clamp(Math.max(airU.uAir.value.y * 2, airU.uAir.value.x * 1.2, airU.uAir.value.z * .8, jetMesh.visible || devMeshes.some(vsb) ? .8 : 0))); r.setRenderTarget(colorRT ?? null); r.render(compScene, compCam);
       r.setRenderTarget(old); r.autoClear = ac; r.shadowMap.autoUpdate = xr; r.setClearColor(prevClear, ca); uni.uDepth.value = one;
     },
   };

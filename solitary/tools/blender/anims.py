@@ -4,6 +4,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from anims_ctl import *
 from anims_export import write_glb
+from anims_ground import settle
 import importlib
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../assets/models/anims.glb')
 
@@ -45,7 +46,9 @@ def build(only=None, verbose=True):
             if e.name != m: raise
             continue
         for g in mod.ALL():
-            if 'c' in g: d, hip = bake(g['c']); miss = g['c'].miss
+            if 'c' in g:
+                d, hip = bake(g['c']); miss = g['c'].miss
+                if 'settle' in g: d, hip = settle(d, hip, g['name'], g['settle'])
             else: d, hip, miss = g['d'], g['hip'], -1
             x = g['x']
             gap = seam(d, hip)
@@ -54,10 +57,5 @@ def build(only=None, verbose=True):
             clips.append(dict(name=g['name'], d=d, hip=hip, extras=x))
     return clips
 if __name__ == '__main__':
-    only = sys.argv[1:]; clips = build(only); names = {c['name'] for c in clips}
-    v0 = '/tmp/claude-0/s/263135059510/scratchpad/anim/v0clips.npz'
-    if os.path.exists(v0): # stand-ins straight from UAL until every clip is authored
-        import pickle
-        for c in pickle.load(open(v0, 'rb')):
-            if c['name'] not in names: clips.append(c); print('stand-in', c['name'])
+    only = sys.argv[1:]; clips = build(only)
     print(len(clips), 'clips', write_glb(rig, clips, OUT)//1024, 'KB')

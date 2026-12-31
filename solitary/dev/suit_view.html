@@ -1,0 +1,23 @@
+<!DOCTYPE html><meta charset="utf-8"><title>suit</title><style>html,body{margin:0;background:#a97b55;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script>
+<script type="module">
+// ?clip=walk&t=.4 &az=180 (camera azimuth, 180 = behind) &el=8 &d=3.5 &ty=1.05 &fov=40 &hour=day|dusk &raw=1 &lod=1 &sun=az,el &o2=.6 &lamps=1
+import * as THREE from 'three'; import { createAssets } from '../js/assets.js'; import { upgradeSuit } from '../js/suit.js';
+const q = new URLSearchParams(location.search), num = (k, d) => +(q.get(k) ?? d), r = new THREE.WebGLRenderer({ antialias: true }); r.setPixelRatio(num('dpr', 1)); r.setSize(innerWidth, innerHeight); document.body.append(r.domElement);
+r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = num('exp', 1.0); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(num('fov', 40), innerWidth / innerHeight, .02, 500), dusk = q.get('hour') === 'dusk';
+const sky = new THREE.Mesh(new THREE.SphereGeometry(200, 48, 32), new THREE.ShaderMaterial({ side: 1, depthWrite: false, uniforms: { d: { value: +dusk }, sun: { value: new THREE.Vector3() } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'varying vec3 p;uniform float d;uniform vec3 sun;void main(){vec3 n=normalize(p);float h=n.y;vec3 c=mix(vec3(.62,.41,.25),vec3(.27,.19,.14),pow(clamp(h,0.,1.),.55));c=mix(c,vec3(.20,.13,.10)*mix(1.,.5,clamp(h*2.,0.,1.)),d);float m=max(dot(n,sun),0.);c+=mix(vec3(.5,.36,.22)*pow(m,14.),vec3(.25,.42,.62)*pow(m,24.),d);vec3 g=vec3(.27,.125,.06)*mix(1.,.4,d);c=mix(g*(.8+.4*max(sun.y,0.)),c,smoothstep(-.02,.015,h));gl_FragColor=vec4(c*1.25,1.);}' }));
+const [sa, se] = (q.get('sun') ?? (dusk ? '215,9' : '215,42')).split(',').map(v => +v * Math.PI / 180), sd = new THREE.Vector3(Math.sin(sa) * Math.cos(se), Math.sin(se), Math.cos(sa) * Math.cos(se)); sky.material.uniforms.sun.value.copy(sd);
+const es = new THREE.Scene(); es.add(sky); s.environment = new THREE.PMREMGenerator(r).fromScene(es, .01, .1, 400).texture; s.add(sky);
+const L = new THREE.DirectionalLight(dusk ? 0xffd9b8 : 0xffe9cf, dusk ? 2.2 : 4.2); L.position.copy(sd).multiplyScalar(8); L.castShadow = true; L.shadow.mapSize.set(2048, 2048); Object.assign(L.shadow.camera, { left: -1.6, right: 1.6, top: 2.2, bottom: -1.6, near: 1, far: 16 }); L.shadow.normalBias = .012; L.shadow.bias = -.0004; s.add(L); L.target.position.set(0, .9, 0); s.add(L.target);
+const g = new THREE.Mesh(new THREE.CircleGeometry(60, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8f5a38, roughness: 1 })); g.receiveShadow = true; s.add(g); if (q.has('noground')) g.visible = false;
+const A = createAssets({ renderer: r }), file = q.get('file') ?? 'models/astronaut.glb', gl = await A.gltf(file), m = gl.scene; s.add(m); let api = null; if (!q.has('raw')) { api = upgradeSuit(m, { aniso: 8 }); api.setOxygen(num('o2', 1), .1); api.setLamps(num('lamps', 0)); api.setDust(num('dust', 0)); api.lod(q.has('lod')); }
+else m.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+let mix = null, act = null; const clip = q.get('clip'); if (clip) { const an = await A.gltf(q.get('anims') ?? 'models/anims.glb'); const cl = an.animations.find(a => a.name === clip); window.__clips = an.animations.map(a => a.name); if (cl) { mix = new THREE.AnimationMixer(m); act = mix.clipAction(cl); act.play(); } else console.warn('no clip', clip, window.__clips.join()); }
+function pose(t) { if (mix) mix.setTime(t); m.updateMatrixWorld(true); } pose(num('t', 0));
+let az = num('az', 180) * Math.PI / 180; const el = num('el', 8) * Math.PI / 180, d = num('d', 3.5), T = new THREE.Vector3(num('tx', 0), num('ty', 1.0), num('tz', 0));
+function draw() { c.position.set(T.x + d * Math.sin(az) * Math.cos(el), T.y + d * Math.sin(el), T.z + d * Math.cos(az) * Math.cos(el)); c.lookAt(T); r.render(s, c); }
+window.__seek = t => { pose(t); draw(); }; let n = 0; const live = !q.has('t') && !q.has('still'); let t0 = 0;
+(function loop(ts) { if (live) { az += .006; if (mix) pose((ts / 1000) % act.getClip().duration); } draw(); if (++n === 3) { window.__ready = true; window.__info = { calls: r.info.render.calls, tris: r.info.render.triangles }; if (!live) return; } requestAnimationFrame(loop); })(0);
+</script>

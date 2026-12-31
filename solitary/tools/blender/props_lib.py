@@ -21,7 +21,7 @@ def frame(n, up=(0, 1, 0)):  # matrix whose Z axis is n and Y is close to up
     x.normalize(); y = z.cross(x); return Matrix((x, y, z)).transposed().to_4x4()
 
 class Kit:
-    def __init__(k, seed=1): k.nodes = {}; k.order = []; k.cur = None; k.M = Matrix.Identity(4); k.stack = []; k.rng = random.Random(seed); k.inst = []; k.space = Matrix.Identity(4); k.keepout = {}
+    def __init__(k, seed=1): k.nodes = {}; k.order = []; k.cur = None; k.M = Matrix.Identity(4); k.stack = []; k.rng = random.Random(seed); k.inst = []; k.space = Matrix.Identity(4); k.tiny_r = 0; k.tiny_b = 0
     # ---- nodes
     def node(k, name, parent=None, pos=(0, 0, 0), rot=None, use=True):
         m = T(*pos) @ (rot if rot else Matrix.Identity(4)); w = (k.nodes[parent]['w'] if parent else Matrix.Identity(4)) @ m
@@ -68,6 +68,7 @@ class Kit:
             for v in bm.verts:
                 if v.co.y > 0: v.co.x *= taper[0]; v.co.z *= taper[1]
         ed = set()
+        if min(size) <= k.tiny_b: bev = 0
         if bev: r = bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(bev, min(size) * .45), segments=seg, profile=.5, affect='EDGES', clamp_overlap=True); bm.faces.index_update(); ed = {f.index for f in r['faces']}
         bm.verts.index_update(); V = [v.co.copy() for v in bm.verts]; F = [tuple(v.index for v in f.verts) for f in bm.faces]; bm.free()
         with k.at(T(*pos) @ (rot or Matrix.Identity(4))): k.add(V, F, mat, ang, ed, tint=tint)
@@ -88,7 +89,7 @@ class Kit:
         with k.at(m or Matrix.Identity(4)): k.add(V, F, mat, ang, E, tint=tint)
     def cyl(k, p0, p1, r, mat='alu', seg=12, r1=None, bev=0.0025, caps=True, ang=40, tint=None):
         p0, p1 = Vector(p0), Vector(p1); L = (p1 - p0).length; r1 = r if r1 is None else r1; d = (p1 - p0) / max(L, 1e-9); m = T(*p0) @ frame(d, (0, 1, 0) if abs(d.y) < .95 else (1, 0, 0)) @ R('X', 90)
-        bev = min(bev, r * .4, L * .3); b1 = min(bev, r1 * .4) if r1 > 1e-6 else 0
+        bev = 0 if r < k.tiny_r else min(bev, r * .4, L * .3); b1 = min(bev, r1 * .4) if r1 > 1e-6 else 0
         if not caps: k.lathe([(r, 0), (r1, L)], mat, seg, m, ang, tint=tint); return
         if bev: k.lathe([(0, 0), (r - bev, 0), (r, bev), (r1, L - b1), (r1 - b1, L), (0, L)], mat, seg, m, ang, edge=(1, 3), tint=tint)
         else: k.lathe([(0, 0), (r, 0), (r1, L), (0, L)], mat, seg, m, ang, tint=tint)
@@ -123,7 +124,7 @@ class Kit:
         k.tube([a, b], r, mat, sides, caps=False)
         if collar:
             a, b = Vector(a), Vector(b); d = (b - a).normalized()
-            for p, s in ((a, 1), (b, -1)): m = T(*p) @ frame(d * s, (0, 1, 0) if abs(d.y) < .95 else (1, 0, 0)) @ R('X', 90); k.lathe([(r * 1.32, 0), (r * 1.34, r * .9), (r * 1.1, r * 1.35), (r * .98, r * 1.6)], cmat or mat, sides, m, 65, edge=(1,))
+            for p, s in ((a, 1), (b, -1)): m = T(*p) @ frame(d * s, (0, 1, 0) if abs(d.y) < .95 else (1, 0, 0)) @ R('X', 90); k.lathe([(r * 1.34, 0), (r * 1.32, r * .9), (r * .98, r * 1.5)], cmat or mat, sides, m, 65)
     def bolt(k, p, n, r=0.006, mat='steel', washer=True, seg=6):
         m = T(*p) @ frame(n, (.3, 1, .2)) @ R('X', 90); h = r * .85
         if washer: k.lathe([(r * 1.55, 0), (r * 1.45, r * .3), (r * .5, r * .3)], mat, 8, m, 40)

@@ -76,12 +76,29 @@ def bake_ao(parts, spp):
         ao = s / k
     return {n: (v[a:b], ao[a:b]) for n, a, b in rng}
 
+def voxel_ao(parts, h=.003):
+    """fast alternative: distance field of every high surface, sampled outward along the normal."""
+    from scipy.ndimage import distance_transform_edt
+    pts = [(p['hv'] if p['kind'] == 'sdf' else p['hi'].reshape(-1, 3)) for p in parts if p['mat'] != 'visor']; lo = np.min([q.min(0) for q in pts], 0) - .10; hi = np.max([q.max(0) for q in pts], 0) + .10
+    G = np.ones(np.ceil((hi - lo) / h).astype(int) + 1, bool)
+    for q in pts: i = np.round((q - lo) / h).astype(int); G[i[:, 0], i[:, 1], i[:, 2]] = False
+    D = (distance_transform_edt(G) * h).astype('f4'); print('voxel ao grid', D.shape, flush=True); return D, lo, h
+def sample_ao(F, P, N):
+    from scipy.ndimage import map_coordinates
+    D, lo, h = F; o = np.zeros(len(P), 'f4'); W_ = 0.
+    # several cone directions around the normal
+    up = np.where(np.abs(N[:, 2:]) < .9, np.array([[0, 0, 1.]]), np.array([[1., 0, 0]])); U = np.cross(up, N); U /= np.linalg.norm(U, axis=1, keepdims=True); V = np.cross(N, U)
+    for k in range(7):
+        a = k * 2 * np.pi / 6; d = N if k == 6 else N * .62 + (U * math.cos(a) + V * math.sin(a)) * .785; w = 1.0 if k == 6 else .62; vis = np.ones(len(P), 'f4'); t = .007
+        while t < .20:
+            q = map_coordinates(D, ((P + d * t - lo) / h).T, order=1, mode='nearest'); vis = np.minimum(vis, np.clip(q / (t * .55) * 1.05, 0, 1) + max(0, (t - .07) / .13)**1.5 ); t *= 1.42
+        o += w * vis; W_ += w
+    return np.clip(o / W_, 0, 1)
+
 def main():
     T = time.time(); parts = pickle.load(open(f'{W}/parts.pkl', 'rb'))
     dens = {a: pack(parts, a) for a in ('soft', 'hard')}
-    import hashlib; key = hashlib.md5(b''.join((p['hv'] if p['kind'] == 'sdf' else p['hi']).tobytes()[:200000:7] for p in parts)).hexdigest()[:10]; ap = f'{W}/cache/ao_{key}.pkl'
-    if os.path.exists(ap): AO = pickle.load(open(ap, 'rb'))
-    else: AO = bake_ao(parts, 48); pickle.dump(AO, open(ap, 'wb'))
+    AO = voxel_ao(parts) if '--cycles' not in sys.argv else bake_ao(parts, 48)
     print('ao', round(time.time() - T), flush=True)
     from scipy.spatial import cKDTree
     for atlas in ('soft', 'hard'):
@@ -92,7 +109,7 @@ def main():
         T1 = np.zeros((n, 3), 'f4'); B1 = np.zeros((n, 3), 'f4'); RU = np.zeros((n, 3), 'f4'); RV = np.zeros((n, 3), 'f4')
         for k, p in enumerate(sel):
             m = np.where((ti >= p['toff']) & (ti < p['toff'] + len(p['t'])))[0]; t = p['t'][ti[m] - p['toff']]; b = ba[m][..., None]; PI[m] = k
-            P[m] = (p['v'][t] * b).sum(1); nn = (p['n'][t] * b).sum(1); nn /= np.linalg.norm(nn, axis=1, keepdims=True); N[m] = nn; ST[m] = (p['st'][t] * b).sum(1)
+            P[m] = (p['v'][t] * b).sum(1); nn = (p['n'][t] * b).sum(1); nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9); N[m] = nn; ST[m] = (p['st'][t] * b).sum(1)
             # tangent frame exactly as three.js derives it from derivatives
             tv, tu = p['v'][p['t']], p['uv'][p['t']] * np.array([1., 1.]); e1, e2 = tv[:, 1] - tv[:, 0], tv[:, 2] - tv[:, 0]; d1, d2 = tu[:, 1] - tu[:, 0], tu[:, 2] - tu[:, 0]
             i = ti[m] - p['toff']; E1, E2, D1, D2 = e1[i], e2[i], d1[i], d2[i]
@@ -123,7 +140,8 @@ def main():
                 NH[m] /= np.linalg.norm(NH[m], axis=1, keepdims=True)
                 L = np.zeros(X.shape[:2]); from scipy.ndimage import gaussian_filter
                 q = X * 1.; blur = np.stack([gaussian_filter(q[..., c], 5, mode=('nearest', 'wrap' if p['per'] else 'nearest')) for c in range(3)], -1); cv[m] = f(((X - blur) * HN).sum(2)) / .002
-            if p['name'] in AO:
+            if isinstance(AO, tuple): ao[m] = sample_ao(AO, PH[m], NH[m])
+            elif p['name'] in AO:
                 kv, ka = AO[p['name']]; dd, ii = cKDTree(kv).query(PH[m], k=4, workers=2); w = 1 / (dd + 5e-4)**2; ao[m] = (ka[ii] * w).sum(1) / w.sum(1)
         np.savez(f'{W}/bake_{atlas}.npz', yx=yx.astype('i2'), P=P, N=N, NH=NH, PH=PH, ST=ST, PI=PI, ao=ao, cv=cv, T=T1, B=B1, RU=RU, RV=RV, names=np.array([p['name'] for p in sel]), res=RES, dens=dens[atlas])
         print(atlas, n, 'texels', round(n / RES**2, 3), round(time.time() - T), flush=True)

@@ -122,9 +122,9 @@ class Atlas:
             for _ in range(scratch):
                 x, y = rng.uniform(0, s.R, 2); a = rng.uniform(0, 2 * np.pi); L = rng.gamma(2., 14) * s.R / 2048; b = a + rng.normal(0, .25); p = np.array([[x, y], [x + L * .5 * math.cos(a), y + L * .5 * math.sin(a)], [x + L * math.cos(b), y + L * math.sin(b)]]); cv2.polylines(im, [(p * 16).astype('i4')], False, float(rng.uniform(.15, 1.)), 1, cv2.LINE_AA, 4)
             sc = im[s.yx[:, 0], s.yx[:, 1]] * ss(.42, .62, s.f1); s.H -= .00012 * sc; s.col += (sc * .10 * np.where(s.col.mean(1) > .4, -1, 1.3) * s.wear)[:, None]; s.rgh += .10 * sc
-        d = np.clip(s.dust, 0, 1.4); crev = ss(.82, .35, ao)
-        d = d + crev * (.16 + .5 * np.clip(d, 0, 1)); d = d * (.50 + 1.0 * s.f2) + .10 * ss(.35, .8, s.f1)
-        t = ss(.02, 1.0, d * (.72 + .56 * s.f3)); t = np.clip(t, 0, .93)
+        d = np.clip(s.dust, 0, 1.4); crev = ss(.62, .18, ao)
+        d = d + crev * (.10 + .5 * np.clip(d, 0, 1)); d = d * (.35 + 1.3 * ss(.25, .75, s.f2)) + .06 * ss(.35, .8, s.f1)
+        t = np.clip(d * (.55 + .9 * s.f3), 0, 1.5); t = .80 * (1 - np.exp(-1.15 * t**1.35))
         tone = DUST * (.86 + .30 * s.f2[:, None]) * (1 + (s.grain[:, None] - .5) * .16)
         grime = crev * .32 + .10 * ss(.55, .75, s.f2); s.col *= (1 - grime * .55)[:, None] ** np.array([.8, 1., 1.2], 'f4')
         s.col += (tone - s.col) * t[:, None]; s.rgh += (.94 - s.rgh) * np.clip(t * 1.25, 0, 1); s.met *= 1 - np.clip(t * 1.4, 0, 1)

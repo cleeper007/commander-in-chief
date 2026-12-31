@@ -1,5 +1,5 @@
 // Footprints and wheel ruts: a toroidal 24 m window (1.2 cm / texel) that follows the player. Old prints are remembered and
-// redrawn when the window comes back to them. RG = slope, B = height (0.5 = undisturbed), A = disturbance.
+// redrawn when the window comes back to them. RG = slope, B = height, all premultiplied by A = disturbance (clear = 0 = untouched soil).
 import * as THREE from 'three';
 const SIZE = 24, CELLS = 16, CELL = SIZE / CELLS, HALF = SIZE / 2;
 
@@ -75,7 +75,7 @@ export function createTracks(G) {
       if (owner[k] !== x || owner[k + 1] !== z) { owner[k] = x; owner[k + 1] = z; dirty.push(x, z); }
     }
     if (!dirty.length && !pending.length) return;
-    const pt = r.getRenderTarget(), pa = r.autoClear, al = r.getClearAlpha(), pm = r.shadowMap.autoUpdate; r.getClearColor(sv.cc); r.autoClear = false; r.shadowMap.autoUpdate = false; r.setClearColor(cc.setRGB(.5, .5, .5, THREE.LinearSRGBColorSpace), 0);
+    const pt = r.getRenderTarget(), pa = r.autoClear, al = r.getClearAlpha(), pm = r.shadowMap.autoUpdate; r.getClearColor(sv.cc); r.autoClear = false; r.shadowMap.autoUpdate = false; r.setClearColor(cc.setRGB(0, 0, 0), 0);
     const g = rt.texture.generateMipmaps; rt.texture.generateMipmaps = false;
     for (let i = 0; i < dirty.length; i += 2) draw(dirty[i], dirty[i + 1], all, true);
     if (pending.length) { const seen = new Set(); for (const s of pending) for (const a of [-.4, .4]) for (const b of [-.4, .4]) { const x = Math.floor((s.x + a) / CELL), z = Math.floor((s.z + b) / CELL), key = x + ',' + z; if (seen.has(key)) continue; seen.add(key); const k = ((((z % CELLS) + CELLS) % CELLS) * CELLS + (((x % CELLS) + CELLS) % CELLS)) * 2; if (owner[k] === x && owner[k + 1] === z && !dirtyHas(dirty, x, z)) draw(x, z, pending, false); } pending.length = 0; }

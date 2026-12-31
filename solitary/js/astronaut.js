@@ -193,7 +193,7 @@ export async function createPlayer(G) {
 
   // ---------- feet
   const mkFoot = s => ({ s, thigh: B['thigh.' + s], shin: B['shin.' + s], foot: B['foot.' + s], toe: B['toe.' + s], locked: false, lx: 0, lz: 0, ox: 0, oz: 0, wx: 0, wz: 0, step: 0, lift: 0, sx: 0, sz: 0, d: null, n: new V3(0, 1, 0), c: 0 });
-  const feet = [mkFoot('L'), mkFoot('R')]; let pelvis = 0, ikW = 1;
+  const feet = [mkFoot('L'), mkFoot('R')]; let pelvis = 0, ikW = 1, tilt = 0;
   const ankleH = rig.P0[B['foot.L'] * 3 + 1];
   const qa = new Float32Array(4), qb = new Float32Array(4), va = new Float32Array(3);
   const qT = new THREE.Quaternion(), qT2 = new THREE.Quaternion(), v1 = new V3(), v2 = new V3(), v3 = new V3(), v4 = new V3(), v5 = new V3(), UP = new V3(0, 1, 0);
@@ -216,7 +216,7 @@ export async function createPlayer(G) {
   rig.fkOne = (p, k) => { const a = rig.parent[k]; qmulTo(rig.W, k * 4, rig.W, a * 4, p.q, k * 4); const t = rig.t0, i = k * 3; if (k === rig.hips) qrotTo(rig.P, i, rig.W, a * 4, p.h[0], p.h[1], p.h[2]); else qrotTo(rig.P, i, rig.W, a * 4, t[i], t[i + 1], t[i + 2]); for (let e = 0; e < 3; e++) rig.P[i + e] += rig.P[a * 3 + e]; };
 
   function footIK(dt) {
-    const s = Math.sin(P.yaw), c = Math.cos(P.yaw), on = P.grounded && !P.seated && !P.noIK ? 1 : 0; ikW = damp(ikW, on, on ? 16 : 9, dt); if (ikW < .02) { for (const f of feet) { f.locked = false; f.ox = f.oz = f.step = f.lift = 0; f.d = null; world(f); } pelvis = damp(pelvis, 0, 10, dt); return; }
+    const s = Math.sin(P.yaw), c = Math.cos(P.yaw), on = P.grounded && !P.seated && !P.noIK ? 1 - tilt : 0; ikW = damp(ikW, on, on > ikW ? 16 : 9, dt); if (ikW < .02) { for (const f of feet) { f.locked = false; f.ox = f.oz = f.step = f.lift = 0; f.d = null; world(f); } pelvis = damp(pelvis, 0, 10, dt); return; }
     function world(f) { const i = f.toe * 3; f.wx = P.pos.x + rig.P[i] * c + rig.P[i + 2] * s; f.wz = P.pos.z - rig.P[i] * s + rig.P[i + 2] * c; }
     let low = 9;
     for (const f of feet) {
@@ -376,7 +376,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,uDirtCol*(.75+.5*dm),dA*.82); roughnessFac
     object.updateMatrixWorld(true); fxUpdate(dt);
     P.state = P.dead ? 'dead' : P.seated ? 'seated' : !P.grounded ? (P.vel.y > 0 ? 'jump' : 'fall') : P.busy ? 'action' : landClip && landT < .25 ? 'land' : P.speed < .12 ? (P.crouch ? 'crouch' : 'idle') : P.speed < (FWD[0].v + FWD[1].v) / 2 ? 'walk' : P.speed < (FWD[1].v + FWD[2].v) / 2 ? 'lope' : 'sprint';
   };
-  let actMask = null, tilt = 0; const _zero = new V3();
+  let actMask = null; const _zero = new V3();
   function fxUpdate(dt) { lampI = damp(lampI, P.lamps ? 1 : 0, 14, dt); spot.intensity = lampI * P.lampPower; for (const m of lampMats) if (m.emissive) { m.emissive.setHex(0xfff1dc); m.emissiveIntensity = lampI * 6; } footY.value = P.pos.y; statusLights(); drawWrist(dt); }
   P.update = dt => { if (!G.controller) P.animate(dt); };
   P.pose = pose; P.feet = feet;
