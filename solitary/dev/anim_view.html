@@ -1,0 +1,36 @@
+<!DOCTYPE html><meta charset="utf-8"><title>anim view</title>
+<style>body{margin:0;background:#8d7a68;font:12px/1.2 system-ui;color:#1c1510}canvas{display:block}.l{position:absolute;pointer-events:none;text-shadow:0 0 3px #fff8}#bar{position:fixed;left:8px;bottom:8px;display:flex;gap:6px}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script>
+<canvas id="c"></canvas><div id="lab"></div>
+<script type="module">
+// ?clip=lope&t=.3&view=side|front|back|q|qf   single view, live playback without t (window.__seek(t) for stills)
+// ?sheet=walk,lope&n=8&views=side,q           contact sheet: one row per clip and view. &h=cell height &rig=stand uses the stand-in
+import * as THREE from 'three';
+import { createAssets } from '../js/assets.js';
+import { Rig, Clip } from '../js/animator.js';
+const q = new URLSearchParams(location.search), cv = document.getElementById('c'), r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
+r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+const A = createAssets({ renderer: r }), scene = new THREE.Scene(); scene.background = new THREE.Color(0xb79c84);
+const sun = new THREE.DirectionalLight(0xfff0da, 3.2); sun.position.set(-3, 5, 3); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5 }); scene.add(sun, new THREE.HemisphereLight(0xd8c0a8, 0x6a4a34, 1.6));
+const cvs = document.createElement('canvas'); cvs.width = cvs.height = 128; const cx = cvs.getContext('2d'); cx.fillStyle = '#a5774f'; cx.fillRect(0, 0, 128, 128); cx.strokeStyle = '#5d3f28'; cx.lineWidth = 2; cx.strokeRect(0, 0, 128, 128); cx.strokeStyle = '#8a6040'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(64, 0); cx.lineTo(64, 128); cx.moveTo(0, 64); cx.lineTo(128, 64); cx.stroke();
+const tx = new THREE.CanvasTexture(cvs); tx.colorSpace = 'srgb'; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(24, 24); tx.anisotropy = 8;
+const gr = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshStandardMaterial({ map: tx, roughness: 1 })); gr.rotation.x = -Math.PI / 2; gr.receiveShadow = true; scene.add(gr);
+const an = await A.gltf('models/anims.glb'), m = (await A.gltf('models/astronaut.glb')).scene; scene.add(m); m.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (/visor/i.test(o.material.name)) { o.material.metalness = .3; o.material.roughness = .15; o.material.color.set(0x201812); } } });
+let root; m.traverse(o => { if (o.name === 'root') root = o; }); const rig = new Rig(root), clips = {}; for (const a of an.animations) clips[a.name] = new Clip(rig, a); const pose = rig.pose();
+const cam = new THREE.PerspectiveCamera(26, 1, .1, 100), VIEW = { side: [5.2, 1.1, 0], sideR: [-5.2, 1.1, 0], front: [0, 1.15, 5.2], back: [0, 1.35, -5.2], q: [2.9, 1.9, -4.2], qf: [2.9, 1.7, 4.2], qr: [-2.9, 1.9, 4.2], top: [0, 6, -.6] };
+function draw(name, t, view, x, y, w, h) {
+  const c = clips[name]; c.sample(t, pose); rig.write(pose); m.updateMatrixWorld(true); const s = c.speed * t, dir = c.x.dir || [0, 1]; tx.offset.set(-s * dir[0] * 2 % 1, s * dir[1] * 2 % 1);
+  const v = VIEW[view]; cam.position.set(...v); cam.aspect = w / h; const ty = +(q.get('ty') ?? .95); cam.lookAt(0, ty, 0); cam.fov = +(q.get('fov') ?? 26); cam.updateProjectionMatrix(); r.setScissorTest(true); r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.render(scene, cam);
+}
+const lab = document.getElementById('lab'), label = (s, x, y) => { const d = document.createElement('div'); d.className = 'l'; d.style.left = x + 'px'; d.style.top = y + 'px'; d.textContent = s; lab.append(d); };
+if (q.has('sheet')) {
+  const names = q.get('sheet').split(','), views = (q.get('views') || 'side,q').split(','), n = +(q.get('n') || 8), H = +(q.get('h') || 190), W = Math.round(H * +(q.get('ar') || .8)), rows = names.length * views.length; r.setPixelRatio(1); r.setSize(W * n, H * rows);
+  const t0 = +(q.get('t0') || 0), t1 = q.has('t1') ? +q.get('t1') : null; let j = 0; for (const nm of names) for (const v of views) { const c = clips[nm]; if (!c) { label('missing ' + nm, 4, j * H); j++; continue; } for (let i = 0; i < n; i++) { const e = t1 ?? c.dur, t = t0 + (e - t0) * i / (c.loop ? n : n - 1); draw(nm, t, v, i * W, H * (rows - 1 - j), W, H); label((i ? '' : nm + ' ') + t.toFixed(2), i * W + 3, j * H + 2); } j++; }
+  window.__info = { w: W * n, h: H * rows }; window.__ready = true;
+} else {
+  const nm = () => q.get('clip') || 'lope', fit = () => { r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight); }; fit(); addEventListener('resize', fit); let t = +(q.get('t') || 0);
+  window.__seek = tt => draw(nm(), tt, q.get('view') || 'q', 0, 0, innerWidth, innerHeight); window.__seek(t); window.__ready = true;
+  const bar = document.createElement('div'); bar.id = 'bar'; bar.innerHTML = `<select>${Object.keys(clips).map(k => `<option ${k === nm() ? 'selected' : ''}>${k}</option>`)}</select><select>${Object.keys(VIEW).map(k => `<option ${k === (q.get('view') || 'q') ? 'selected' : ''}>${k}</option>`)}</select>`; document.body.append(bar); bar.children[0].onchange = e => q.set('clip', e.target.value); bar.children[1].onchange = e => q.set('view', e.target.value);
+  if (!q.has('t')) { let l = performance.now(); (function loop(n) { t += (n - l) / 1000 * +(q.get('rate') || 1); l = n; const c = clips[nm()]; if (!c.loop && t > c.dur + .5) t = 0; window.__seek(t); requestAnimationFrame(loop); })(l); }
+}
+</script>

@@ -1,0 +1,28 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Prop viewer</title>
+<style>html,body{margin:0;background:#2a1c12;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script>
+<canvas id="c"></canvas>
+<script type="module">
+// ?m=rover|kit:<prop>|wayfarer|oldrover|kit  &az=deg&el=deg&d=metres&ty=height&tx=&tz=&dust=0..1&fov=&sun=az,el &steer= &droop=
+import * as THREE from 'three'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createAssets } from '../js/assets.js'; import { loadKit, kitUniforms, dressOldRover } from '../js/propkit.js';
+const Q = new URLSearchParams(location.search), f = (k, d) => +(Q.get(k) ?? d);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = f('exp', .95); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(f('fov', 32), innerWidth / innerHeight, .02, 500), D = Math.PI / 180;
+const envS = new THREE.Scene(), sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 d;void main(){vec3 n=normalize(d);vec3 s=mix(vec3(.80,.60,.42),vec3(.42,.31,.23),smoothstep(0.,.8,n.y));vec3 g=vec3(.30,.17,.10);gl_FragColor=vec4(mix(g,s,smoothstep(-.02,.03,n.y))*1.0,1.);}' })); envS.add(sky);
+const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(envS, 0.01).texture; scene.environmentIntensity = 1; scene.background = new THREE.Color(0xb48f6c);
+const [sa, se] = (Q.get('sun') ?? '55,42').split(',').map(Number), sun = new THREE.DirectionalLight(0xffe8cf, 3.6); const L = new THREE.Vector3(Math.sin(sa * D) * Math.cos(se * D), Math.sin(se * D), Math.cos(sa * D) * Math.cos(se * D));
+const G = { renderer: r, scene, colliders: [], interactables: [], assets: createAssets({ renderer: r }) }; kitUniforms.kDust.value = f('dust', .45);
+const m = Q.get('m') ?? 'rover'; let o, kit = null;
+if (m === 'oldrover') { o = (await G.assets.gltf('models/oldrover.glb')).scene; o.traverse(x => { if (x.isMesh) x.castShadow = x.receiveShadow = true; }); dressOldRover(o); }
+else { const [file, name] = m.split(':'); kit = await loadKit(G, `models/${file === 'kit' ? 'props_kit' : file}.glb`); o = kit.scene; if (name) { o = kit.nodes[name].clone(true); o.position.set(0, 0, 0); } else if (file === 'kit') { let i = 0; for (const c of [...o.children]) { if (/pod|parachute/.test(c.name)) { c.visible = false; continue; } c.position.set((i % 8 - 3.5) * .8, 0, Math.floor(i / 8) * .9 - 1.2); i++; } } }
+scene.add(o); const N = kit?.nodes ?? {}; const box = new THREE.Box3().setFromObject(o), R = box.getSize(new THREE.Vector3()).length() / 2;
+if (N.seat_driver && N.rod_FL) for (const w of ['FL', 'FR', 'ML', 'MR', 'RL', 'RR']) { const st = f('steer', 0) * (w[0] === 'F' ? 1 : w[0] === 'R' ? -.6 : 0); N['knuckle_' + w].rotation.y = st; o.updateMatrixWorld(true); const du = N['damper_' + w], a = du.position, b = N['damperend_' + w].getWorldPosition(new THREE.Vector3()), d = b.clone().sub(a); du.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.clone().normalize()); N['rod_' + w].position.copy(b); N['rod_' + w].quaternion.copy(du.quaternion); }
+if (Q.has('lights')) o.traverse(x => { if (x.isMesh && x.material.emissive && /lamp|screen|led|beacon|glow/.test(x.material.name)) x.material.emissiveIntensity = f('lights', 6); });
+for (const s of (Q.get('set') ?? '').split(';').filter(Boolean)) { const [n, ax, v] = s.split(','); (o.getObjectByName(n) ?? {rotation:{}}).rotation[ax] = v * D; }
+const g = new THREE.Mesh(new THREE.CircleGeometry(60, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8f6040, roughness: 1 })); g.receiveShadow = true; g.position.y = f('gy', 0); if (!Q.has('nog')) scene.add(g);
+sun.position.copy(L).multiplyScalar(R * 3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); const c = sun.shadow.camera; c.left = c.bottom = -R * 1.15; c.right = c.top = R * 1.15; c.near = .01; c.far = R * 7; sun.shadow.normalBias = R * .004; sun.shadow.radius = 2; sun.target.position.copy(box.getCenter(new THREE.Vector3())); sun.position.add(sun.target.position); scene.add(sun, sun.target);
+if (Q.has('man')) { const b = new THREE.Mesh(new THREE.CapsuleGeometry(.28, 1.39, 6, 16), new THREE.MeshStandardMaterial({ color: 0x777777 })); b.position.set(f('man', 1.8), .97, 0); b.castShadow = true; scene.add(b); }
+const t = new THREE.Vector3(f('tx', 0), f('ty', (box.min.y + box.max.y) / 2), f('tz', 0)), d = f('d', R * 3.4), az = f('az', 35) * D, el = f('el', 14) * D; cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(t); cam.lookAt(t); const oc = new OrbitControls(cam, r.domElement); oc.target.copy(t);
+function draw() { r.render(scene, cam); } draw(); draw(); window.__info = { calls: r.info.render.calls, tris: r.info.render.triangles, size: box.getSize(new THREE.Vector3()).toArray().map(v => +v.toFixed(2)), min: box.min.toArray().map(v => +v.toFixed(2)), names: kit ? kit.scene.children.map(c => c.name).join() : '' }; window.__kit = kit; window.__ready = true; oc.addEventListener('change', draw); addEventListener('resize', () => { r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); draw(); });
+</script>

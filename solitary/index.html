@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Solitary</title>
+<meta name="claude:search" content="Third-person Mars survival game that runs in the browser with three.js. You play a lone station caretaker in a space suit in Jezero Crater, built on real orbital elevation data. Repair, explore, drive a rover, grow food and raise the incoming ship.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="css/game.css">
+<style>
+html,body{margin:0;height:100%;background:#120b07;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+#loading{position:fixed;inset:0;background:#120b07;color:#d9d2c4;display:grid;place-content:end start;padding:clamp(24px,6vw,72px);font:400 16px/1.5 system-ui,sans-serif;transition:opacity 1.2s;z-index:50}
+#loading.done{opacity:0;pointer-events:none}
+#loading i{display:block;width:min(320px,60vw);height:2px;background:#d9d2c422;margin-top:14px}
+#loading i b{display:block;height:100%;background:#d9d2c4;transform:scaleX(0);transform-origin:0 0;transition:transform .3s}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0"></canvas>
+<div id="ui"></div>
+<div id="loading"><div id="loadmsg">Waking the station</div><i><b id="loadbar"></b></i></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
