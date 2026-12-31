@@ -73,7 +73,7 @@ def drift(cx, cz, rx, rz, h, yaw, seed, n=32, m=18):  # wind tail: steep-ish nos
         a = u * tau; wob = 1 + .10 * sin(a * 2 + seed) + .06 * sin(a * 3 + seed * 2.3); q = v * wob; lx = cos(a) * q; lz = sin(a) * q; stretch = 1.0 if lx < 0 else 1.9
         x = lx * rx * stretch; z = lz * rz * (1 - .30 * max(0, lx)); e = max(0, 1 - v * v); y = h * e * e * (1 + .10 * sin(x * 9 + seed + z * 3)) - .035 * v ** 6 - .004
         return (cx + x * cy + z * sy, y, cz - x * sy + z * cy)
-    k.grid(lambda u, v: f(1 - u, max(.02, v)), n, m, 'soil', closed_u=True, ang=80)
+    k.grid(lambda u, v: f(u, max(.02, v)), n, m, 'soil', closed_u=True, ang=80)
 drift(1.12, 1.22, .62, .50, .26, -.4, 1); drift(-1.12, 1.18, .46, .40, .13, -.4, 5); drift(1.15, .05, .50, .44, .17, -.4, 9); drift(1.10, -1.15, .52, .44, .20, -.4, 14); drift(.25, .30, 1.15, .85, .13, -.35, 21, 40, 20); drift(-1.1, -.1, .42, .38, .09, -.4, 31)
 k.build(); bk = f'{TMP}/oldrover_bake.png'
 if not FAST: os.environ['BAKEQ'] = '66'; k.bake(bk, 1024, dist=.5, tight=.05, samples=int(os.environ.get('SPP', 40)), skydist=1.5)
