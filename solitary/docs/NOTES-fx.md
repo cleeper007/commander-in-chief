@@ -25,3 +25,9 @@ step (surface picked from G.terrain.surface unless `surface:'sand'|'gravel'|'bed
 drill, weld, steam, vent, pump, radio_static, radio_tone, rover, retro, alarm, greenhouse, oxygenator, dish_motor
 ### automatic (driven from G state, no calls needed)
 wind + storm roar, helmet grain hits, breathing, suit fan, heartbeat when critical, station room tone.
+
+## Update (round 2)
+- Quality: fx follows the `quality` event at run time (particle counts, march steps, buffer size, sprite overdraw budget in screens: low 1.2, medium 2.2, high 3.5, ultra 6). `grains` count is fixed at boot.
+- The full screen air pass is off in clear weather with ordinary wind. Force looks for tests with `G.fx.forceStreamers = 0..1`, `G.fx.forceIce = 0..1`.
+- `airburst(pos)`: a low `pos` is the ground target, the burst itself is placed about 1500 m out along the camera heading, 400 m up.
+- `tools/fx/bounce.mjs` renders the full mix offline, `tools/fx/listen.mjs` renders single sounds, `tools/fx/ingame.mjs` checks sound in the real game.
