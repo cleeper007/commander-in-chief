@@ -35,14 +35,30 @@ export async function createController(G) {
   }
   C.act = act;
 
-  let drag = null, lockTried = false;
-  const wantLock = () => { if (C.photoOn || !dom.requestPointerLock || lockTried === 'refused') return; try { const p = dom.requestPointerLock({ unadjustedMovement: false }); lockTried = true; p?.catch?.(() => { lockTried = 'refused'; }); } catch { lockTried = 'refused'; } };
-  document.addEventListener('pointerlockchange', () => { C.locked = document.pointerLockElement === dom; if (!C.locked) { drag = null; input.aim = false; G.events.emit('pointerunlock'); } });
-  document.addEventListener('pointerlockerror', () => { lockTried = 'refused'; });
+  let drag = null, asking = false;
+  // Mouse look has two modes. Captured: a click hides the pointer and movement turns the camera without limit.
+  // Free (before the first click, or wherever the browser refuses capture): moving the pointer turns the camera, and resting it near an edge keeps turning.
+  const ptr = { x: 0, y: 0, in: false, armed: false }; C.pointer = ptr;
+  const wantLock = () => { if (C.photoOn || C.locked || asking || !dom.requestPointerLock) return; asking = true; const done = () => { asking = false; }; try { const p = dom.requestPointerLock(); p?.then ? p.then(done, done) : setTimeout(done, 300); } catch { done(); } };
+  document.addEventListener('pointerlockchange', () => { asking = false; C.locked = document.pointerLockElement === dom; ptr.in = ptr.armed = false; if (!C.locked) { drag = null; input.aim = false; G.events.emit('pointerunlock'); } });
+  document.addEventListener('pointerlockerror', () => { asking = false; });
   dom.addEventListener('contextmenu', e => e.preventDefault());
-  dom.addEventListener('mousedown', e => { if (e.button === 2) input.aim = true; if (uiOpen()) return; dom.focus?.(); drag = { x: e.clientX, y: e.clientY, b: e.button }; if (!C.locked && e.button === 0) wantLock(); });
+  dom.addEventListener('mousedown', e => { if (e.button === 2) input.aim = true; if (uiOpen()) return; dom.focus?.(); drag = { x: e.clientX, y: e.clientY, b: e.button }; if (e.button === 0) wantLock(); });
+  addEventListener('click', e => { if (e.detail && e.target !== dom) setTimeout(() => { if (G.started && !uiOpen()) wantLock(); }, 0); }); // Resume, New game: straight back to mouse look
   addEventListener('mouseup', e => { if (e.button === 2) input.aim = false; drag = null; });
-  addEventListener('mousemove', e => { if (uiOpen() && !C.photoOn) return; if (C.locked) addLook(e.movementX, e.movementY); else if (drag) { addLook(e.clientX - drag.x, e.clientY - drag.y, 1.6); drag.x = e.clientX; drag.y = e.clientY; } });
+  document.documentElement.addEventListener('mouseleave', () => { ptr.in = false; });
+  addEventListener('mousemove', e => {
+    if (C.locked) { if (!uiOpen()) addLook(e.movementX, e.movementY); return; }
+    const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y, had = ptr.in; ptr.x = e.clientX; ptr.y = e.clientY; ptr.in = true;
+    if (uiOpen() && !C.photoOn) { ptr.armed = false; return; }
+    if (Math.abs(ptr.x / innerWidth - .5) < .3 && Math.abs(ptr.y / innerHeight - .5) < .3) ptr.armed = true; // edges only count once the pointer has been in the middle, so a click on a menu button never spins the view
+    if (had && (drag || !C.photoOn) && !document.body.classList.contains('touch')) addLook(dx, dy, 1.6);
+  });
+  function edgeLook(dt) {
+    if (C.locked || !ptr.in || !ptr.armed || drag || C.photoOn || uiOpen() || !document.hasFocus()) return;
+    const e = (v, w) => { const a = (Math.abs(v - .5) - (.5 - w)) / w; return a > 0 ? Math.sign(v - .5) * Math.min(1, a) ** 1.5 : 0; }, x = e(ptr.x / innerWidth, .16), y = e(ptr.y / innerHeight, .1);
+    if (x || y) addLook(x * 650 * dt, y * 320 * dt);
+  }
   dom.addEventListener('wheel', e => { e.preventDefault(); if (C.photoOn) C.ph.dist = clamp(C.ph.dist * Math.exp(e.deltaY * .001), .7, 30); else C.zoom = clamp(C.zoom * Math.exp(e.deltaY * .0008), .55, 1.9); }, { passive: false });
   function addLook(dx, dy, k = 1) { if (Math.abs(dx) > 400 || Math.abs(dy) > 400) return; input.look.x += dx * .0023 * C.sensitivity * k; input.look.y += dy * .0021 * C.sensitivity * k * (C.invertY ? -1 : 1); idleLook = 0; }
   C.addLook = addLook;
@@ -73,6 +89,7 @@ export async function createController(G) {
     const m = input.move, k = c => keys.has(c) ? 1 : 0; let x = k('KeyD') - k('KeyA') + k('ArrowRight') - k('ArrowLeft'), y = k('KeyW') - k('KeyS') + k('ArrowUp') - k('ArrowDown');
     const l0 = Math.hypot(x, y); if (l0 > 1) { x /= l0; y /= l0; }
     if (stick.id !== null) { x = stick.x; y = -stick.y; }
+    edgeLook(dt);
     const gp = gamepad(dt); if (gp && (gp.x || gp.y)) { x = gp.x; y = gp.y; }
     input.run = !!(k('ShiftLeft') || k('ShiftRight') || gp?.run || held.has('run') || (stick.id !== null && Math.hypot(stick.x, stick.y) > .97)); input.walk = !!(k('AltLeft') || k('CapsLock') || held.has('walk'));
     if (pressed.has('Space') || gp?.jumpHit) jumpBuf = .18; input.jumpHeld = !!(k('Space') || gp?.jump || held.has('jump')); input.jump = input.jumpHeld;

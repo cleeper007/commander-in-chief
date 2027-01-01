@@ -5,7 +5,7 @@ import { createDish, createRadio } from './ui_radio.js';
 import { recipeName } from './inventory.js';
 
 const TICK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.500 8.500l3.500 4 7.500-9"/></svg>', RING = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.600"><circle cx="8" cy="8" r="5.500"/></svg>', NOW = '<svg viewBox="0 0 16 16" fill="none" stroke="#dbe35a" stroke-width="2"><path d="M8 1.500l5 6.500-5 6.500-5-6.500z"/></svg>';
-const KEYS = [['W A S D', 'Walk'], ['Shift', 'Long skipping run'], ['Space', 'Jump'], ['Mouse', 'Look. Click once to capture it, wheel to zoom'], ['Hold E', 'Use whatever is in front of you'], ['F or Tab', 'Wrist computer'], ['M', 'Map'], ['J', 'Log'], ['L', 'Suit lamps'], ['R', 'Get out of the Mule'], ['V', 'Switch shoulder'], ['P', 'Photo mode'], ['H', 'This page'], ['Esc', 'Pause']];
+const KEYS = [['W A S D', 'Walk'], ['Shift', 'Long skipping run'], ['Space', 'Jump'], ['Mouse', 'Move it to look around. Click to capture it, wheel to zoom'], ['Hold E', 'Use whatever is in front of you'], ['F or Tab', 'Wrist computer'], ['M', 'Map'], ['J', 'Log'], ['L', 'Suit lamps'], ['R', 'Get out of the Mule'], ['V', 'Switch shoulder'], ['P', 'Photo mode'], ['H', 'This page'], ['Esc', 'Pause']];
 const TOUCH = [['Left thumb', 'Walk'], ['Right thumb', 'Look'], ['Hold', 'Use whatever is in front of you'], ['Run, Jump, Lamp', 'As labelled'], ['Three lines', 'Wrist computer']];
 
 export function createScreens(G, U) {
