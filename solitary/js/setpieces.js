@@ -72,7 +72,7 @@ export async function createSetpieces(G, U) {
 
   // ------------------------------------------------------------------ title camera
   P.titleCam = on => {
-    const C = G.controller; if (!on) { P.titleOn = false; return; } P.titleOn = true; if (!C?.cine) return;
+    const C = G.controller; if (!on) { if (P.titleOn) { P.titleOn = false; C?.cine?.(null); if (G.time.scale === .12) G.time.scale = 1; } return; } P.titleOn = true; if (!C?.cine) return;
     if (!G.params.has('hour')) G.time.hour = 17.1; try { G.player?.teleport?.(-6.5, null, 21, .5); G.sky?.refresh?.(); } catch (e) { console.warn(e); } if (G.player) G.player.enabled = false;
     G.time.scale = .12; const g = (x, z, h2) => [x, gy(x, z) + h2, z];
     C.cine([{ t: 0, pos: g(-13, 33.5, 1.15), look: [1.5, 2.3, 2], fov: 42 }, { t: 45, pos: g(-7.5, 35, 1.5), look: [2.5, 2.2, 2], fov: 42 }, { t: 90, pos: g(-13, 33.5, 1.15), look: [1.5, 2.3, 2], fov: 42 }], { loop: true, hand: .5, blendOut: 0 }).catch?.(() => {});

@@ -30,7 +30,7 @@ Order is a judgement from the counts and shader weights, not from timings.
 8. [main] DONE. A pixel budget per tier caps 4K and high-DPI windows (high 2.5 Mpx, medium 1.7, low 1.05).
 9. [SUIT] OPEN. Six 2048 suit maps take 128 MB on the GPU; the two ORM maps at 1024 would save 32 MB.
 10. [TERRAIN] OPEN. `uNrm` is RGBA with two channels used (32 MB, 16 as RG).
-11. [SUIT] OPEN. `assets/models/_suit_test.glb` (4.3 MB) is not used by the game but the packer ships it. Delete it before publishing.
+11. [SUIT] DONE. The test suit replaced `astronaut.glb`, so only one ships.
 12. [FX, LIGHT] OPEN. Effects drawn only in storms, and the depth of field and motion blur programs, still compile on first use. Return `warm({ compile, upload })` from the module and main.js will run it behind the loading screen.
 
 ## main.js, assets.js, quality.js

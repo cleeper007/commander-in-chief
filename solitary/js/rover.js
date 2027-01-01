@@ -287,7 +287,7 @@ export async function createRover(G) {
     glow('lamp', api.lightLevel * 14); glow('brakelamp', (api.driving && input.brake > 0.2 ? 6 : 0.4) * (api.driving || api.lightLevel > 0.1 ? 1 : 0));
     glow('screen', api.driving ? 0.5 : 0.05);
     if (api.driving) { G.audio?.set?.('roverSpeed', Math.abs(api.speed)); G.audio?.set?.('roverLoad', clamp(Math.abs(input.y) * 0.5 + api.slip * 0.3 + Math.max(0, api.pitch), 0, 1)); if (G.player?.drive) { G.player.drive.steer = api.steer / S.steerMax; G.player.drive.throttle = input.y; } }
-    G.props?.tick?.(); camera(dt); hold.pos.copy(api.pos).addScaledVector(left.set(1, 0, 0).applyQuaternion(root.quaternion), 0.8); hold.pos.y += 0.9;
+    G.props?.tick?.(); camera(dt); hold.pos.copy(api.pos).addScaledVector(left.set(1, 0, 0).applyQuaternion(root.quaternion), G.player?.pos && left.x * (G.player.pos.x - api.pos.x) + left.z * (G.player.pos.z - api.pos.z) < 0 ? -0.8 : 0.8); hold.pos.y += 0.9;
   };
   function glow(name, k) { const m = model?.materials[name]; if (m) m.emissiveIntensity = k; }
 

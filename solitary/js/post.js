@@ -353,7 +353,7 @@ export async function createPost(G) {
 
   let tier = TIERS[G.quality] ?? TIERS.high, M = {}, T = {}, W = 1, H = 1, frame = 0, reset = true, since = 0;
   const state = {
-    exposure: 1, saturation: 1, contrast: 1.32, temperature: 0, vignette: .32, grain: .016, sharpen: .45, bloom: .055, ca: .5, shafts: 1, contact: 1, motionBlur: 0,
+    exposure: 1, saturation: 1.1, contrast: 1.42, temperature: 0, vignette: .32, grain: .016, sharpen: .45, bloom: .055, ca: .5, shafts: 1, contact: 1, motionBlur: 0,
     visorFrost: 0, damage: 0, heatHaze: 0, fade: 0, fadeColor: [0.02, 0.014, 0.01], dof: { on: false, focus: 5, aperture: .5 },
   };
   const expo = [RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })];
